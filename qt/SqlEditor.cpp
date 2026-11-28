@@ -73,6 +73,10 @@ void SqlEditor::reskin()
          * switch left it in the old (white) paper */
         lx->setDefaultPaper(base);
         lx->setDefaultColor(text);
+        /* QsciLexerSQL picks its own font per style (comments in a serif
+         * face): every style takes the editor's font, keywords bold below */
+        lx->setDefaultFont(font());
+        lx->setFont(font());
         SendScintilla(SCI_STYLESETBACK, STYLE_DEFAULT, base);
         SendScintilla(SCI_STYLESETFORE, STYLE_DEFAULT, text);
         /* light colors are the ones the old SqlHighlighter used; dark picks
