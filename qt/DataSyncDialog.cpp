@@ -47,9 +47,10 @@ QString driverName(SqlDriverType d)
     return QStringLiteral("SQLite");
 }
 
+/* English digits with a thousands separator, as every count in the app */
 QString rows(qint64 n)
 {
-    return QLocale().toString(n);
+    return QLocale(QLocale::English).toString(n);
 }
 
 } // namespace
@@ -432,9 +433,8 @@ void DataSyncDialog::writeScript(const QString &file)
                     guard->m_status->setText(QStringLiteral("The script is in the target's query "
                                                             "editor."));
                 } else {
-                    guard->m_status->setText(QStringLiteral("Saved %1 (%2 KB).")
-                                                 .arg(file)
-                                                 .arg(QLocale().toString(written / 1024)));
+                    guard->m_status->setText(
+                        QStringLiteral("Saved %1 (%2 KB).").arg(file).arg(rows(written / 1024)));
                 }
             },
             Qt::QueuedConnection);

@@ -95,6 +95,12 @@ struct LiveConnection
 };
 
 namespace {
+/* a count as the app writes every number: English digits with a thousands
+ * separator, whatever the system's locale (mixing the two read badly) */
+QString countText(qint64 n)
+{
+    return QLocale(QLocale::English).toString(n);
+}
 
 /* query timeout: same OpenYog.ini Theme::load()/save() already use, a new
  * [Query] section. 0 = disabled (the default — no upstream equivalent to
@@ -259,8 +265,7 @@ QVector<QueryResult> runOnConnection(const ConnectionParams &p, const QStringLis
             else if(rs.totalRows > r.rows.size())
                 r.message = QStringLiteral("%1 of %2 rows kept: the result has more than "
                                            "Preferences ▸ Rows kept from a result")
-                                .arg(QLocale().toString(qint64(r.rows.size())),
-                                     QLocale().toString(rs.totalRows));
+                                .arg(countText(qint64(r.rows.size())), countText(rs.totalRows));
             else
                 r.message = QStringLiteral("%1 row(s)").arg(r.rows.size());
         } else {
@@ -1703,15 +1708,13 @@ void ConnectionTab::addResultGrid(const QueryResult &r, const QString &title)
     const bool cut = r.totalRows > r.rows.size();
     const int index = m_resultTabs->addTab(
         grid, Icons::get(QStringLiteral("grid_view.ico")),
-        cut ? QStringLiteral("%1 (first %2)").arg(title, QLocale().toString(qint64(r.rows.size())))
-            : title);
+        cut ? QStringLiteral("%1 (first %2)").arg(title, countText(qint64(r.rows.size()))) : title);
     if(cut)
         m_resultTabs->setTabToolTip(
-            index,
-            QStringLiteral("The first %1 of the result's %2 rows: Preferences ▸ Rows kept "
-                           "from a result sets how many are kept. Add a WHERE or a LIMIT "
-                           "to see others.")
-                .arg(QLocale().toString(qint64(r.rows.size())), QLocale().toString(r.totalRows)));
+            index, QStringLiteral("The first %1 of the result's %2 rows: Preferences ▸ Rows kept "
+                                  "from a result sets how many are kept. Add a WHERE or a LIMIT "
+                                  "to see others.")
+                       .arg(countText(qint64(r.rows.size())), countText(r.totalRows)));
     m_dynamicResultTabs.append(grid);
     m_lastGrid = grid;
 }

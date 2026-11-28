@@ -37,6 +37,12 @@
 using namespace ExternalData;
 
 namespace {
+/* a count as the app writes every number: English digits with a thousands
+ * separator, whatever the system's locale (mixing the two read badly) */
+QString countText(qint64 n)
+{
+    return QLocale(QLocale::English).toString(n);
+}
 
 constexpr int kPreviewRows = 20;
 /* how many rows a new table's types are guessed from */
@@ -802,7 +808,7 @@ void ExternalDataDialog::startImport()
                         [self, n] {
                             if(self && self->m_running)
                                 self->m_status->setText(
-                                    QStringLiteral("%1 rows so far…").arg(QLocale().toString(n)));
+                                    QStringLiteral("%1 rows so far…").arg(countText(n)));
                         },
                         Qt::QueuedConnection);
                 },
@@ -822,7 +828,7 @@ void ExternalDataDialog::startImport()
                 if(ok) {
                     self->m_done = true;
                     self->m_result = QStringLiteral("Imported %1 rows into %2.%3.")
-                                         .arg(QLocale().toString(rows), p.database, p.table);
+                                         .arg(countText(rows), p.database, p.table);
                     self->m_status->setText(self->m_result);
                     self->setButtonText(QWizard::FinishButton, QStringLiteral("&Close"));
                     self->button(QWizard::CancelButton)->hide(); /* nothing left to cancel */

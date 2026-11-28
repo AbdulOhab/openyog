@@ -73,8 +73,11 @@ set_tests_properties(smoketest PROPERTIES SKIP_RETURN_CODE 3)
 set(SELFTEST_RUNTIME "${CMAKE_CURRENT_BINARY_DIR}/xdg-runtime")
 file(MAKE_DIRECTORY "${SELFTEST_RUNTIME}")
 file(CHMOD "${SELFTEST_RUNTIME}" DIRECTORY_PERMISSIONS OWNER_READ OWNER_WRITE OWNER_EXECUTE)
+# LC_ALL: the app writes counts in the user's number format (৩, 10.000), and
+# the expected output is in C's
 set(SELFTEST_ENV
     "QT_QPA_PLATFORM=offscreen"
+    "LC_ALL=C.UTF-8"
     "XDG_CONFIG_HOME=${CMAKE_CURRENT_BINARY_DIR}/xdg-config"
     "XDG_DATA_HOME=${CMAKE_CURRENT_BINARY_DIR}/xdg-data"
     "XDG_RUNTIME_DIR=${SELFTEST_RUNTIME}"
