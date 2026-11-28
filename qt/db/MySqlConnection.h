@@ -31,6 +31,8 @@ public:
     bool query(const QString &sql, DbResultSet *result, QString *message) override;
     bool queryLimited(const QString &sql, int maxRows, DbResultSet *result,
                       QString *message) override;
+    /* the bytes as they are (mysql_real_query), raw binary included */
+    bool queryBytes(const QByteArray &sql, QString *message) override;
 
     bool streamQuery(const QString &sql, QString *error,
                      const std::function<void(const QStringList &headers)> &onHeaders,
@@ -65,6 +67,13 @@ public:
     bool supportsLimitOnUpdateDelete() override;
 
 private:
+    bool queryLimitedBytes(const QByteArray &sql, int maxRows, DbResultSet *result,
+                           QString *message);
+    /* the results a statement has left after the one read (a CALL's further
+     * SELECTs and its closing status), read and dropped: unread, they make
+     * every later statement fail "Commands out of sync". False, with the
+     * error, when one of them is a failure. */
+    bool drainResults(QString *error);
     /* runs `sql`, buffers the result (if any) into a DbResultSet */
     bool runBuffered(const QString &sql, DbResultSet *out, QString *error);
 

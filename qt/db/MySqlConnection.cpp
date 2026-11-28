@@ -45,7 +45,7 @@ bool MySqlConnection::runBuffered(const QString &sql, DbResultSet *out, QString 
                 *error = QString::fromUtf8(mysql_error(m_conn));
             return false;
         }
-        return true; /* statement had no result set (DDL/DML) */
+        return drainResults(error); /* statement had no result set (DDL/DML) */
     }
     if(out) {
         const unsigned int n = mysql_num_fields(res);
@@ -60,6 +60,23 @@ bool MySqlConnection::runBuffered(const QString &sql, DbResultSet *out, QString 
         }
     }
     mysql_free_result(res);
+    return drainResults(error);
+}
+
+bool MySqlConnection::drainResults(QString *error)
+{
+    while(mysql_more_results(m_conn)) {
+        const int rc = mysql_next_result(m_conn);
+        if(rc > 0) { /* a later statement of the CALL failed */
+            if(error)
+                *error = QString::fromUtf8(mysql_error(m_conn));
+            return false;
+        }
+        if(rc < 0)
+            break;
+        if(MYSQL_RES *res = mysql_store_result(m_conn))
+            mysql_free_result(res);
+    }
     return true;
 }
 
@@ -82,10 +99,21 @@ bool MySqlConnection::query(const QString &sql, DbResultSet *result, QString *me
 bool MySqlConnection::queryLimited(const QString &sql, int maxRows, DbResultSet *result,
                                    QString *message)
 {
+    return queryLimitedBytes(sql.toUtf8(), maxRows, result, message);
+}
+
+bool MySqlConnection::queryBytes(const QByteArray &sql, QString *message)
+{
+    return queryLimitedBytes(sql, 1, nullptr, message);
+}
+
+bool MySqlConnection::queryLimitedBytes(const QByteArray &sql, int maxRows, DbResultSet *result,
+                                        QString *message)
+{
     DbResultSet local;
     DbResultSet *out = result ? result : &local;
-    const QByteArray utf8 = sql.toUtf8();
-    if(mysql_query(m_conn, utf8.constData()) != 0) {
+    /* mysql_real_query: the length given, so a dump's raw bytes go as they are */
+    if(mysql_real_query(m_conn, sql.constData(), static_cast<unsigned long>(sql.size())) != 0) {
         if(message)
             *message = QString::fromUtf8(mysql_error(m_conn));
         return false;
@@ -99,7 +127,7 @@ bool MySqlConnection::queryLimited(const QString &sql, int maxRows, DbResultSet 
         }
         if(message) /* no result set (DDL/DML) */
             *message = QStringLiteral("OK, %1 row(s) affected").arg(affectedRows());
-        return true;
+        return drainResults(message);
     }
     const unsigned int n = mysql_num_fields(res);
     MYSQL_FIELD *fields = mysql_fetch_fields(res);
@@ -127,7 +155,7 @@ bool MySqlConnection::queryLimited(const QString &sql, int maxRows, DbResultSet 
         out->totalRows = count;
     if(message)
         *message = QStringLiteral("%1 row(s) in result set").arg(count);
-    return true;
+    return drainResults(message);
 }
 
 bool MySqlConnection::streamQuery(const QString &sql, QString *error,

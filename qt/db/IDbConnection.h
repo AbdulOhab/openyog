@@ -10,6 +10,7 @@
 #include <QByteArray>
 #include <QSet>
 #include <QString>
+#include <QStringDecoder>
 #include <QStringList>
 #include <QVector>
 
@@ -66,6 +67,23 @@ public:
             result->rows.resize(maxRows);
         }
         return true;
+    }
+
+    /* Execute SQL Script's statement as the file's own bytes (a dump's binary
+     * values aren't UTF-8), its result read through and dropped. This
+     * default sends text only: bytes that aren't UTF-8 fail the statement,
+     * saying so (PostgreSQL refuses them anyway); MySQL sends them as is. */
+    virtual bool queryBytes(const QByteArray &sql, QString *message)
+    {
+        QStringDecoder utf8(QStringConverter::Utf8, QStringConverter::Flag::Stateless);
+        const QString text = utf8(sql);
+        if(utf8.hasError()) {
+            if(message)
+                *message = QStringLiteral("The statement holds bytes that are not UTF-8 text, "
+                                          "which this server can't take as they are.");
+            return false;
+        }
+        return queryLimited(text, 1, nullptr, message);
     }
 
     /* Streaming execute for full-table reads (e.g. SQL dump): fields arrive
