@@ -55,7 +55,19 @@ QString dollarTagAt(const QString &sql, int i)
     return m.hasMatch() ? m.captured(0) : QString();
 }
 
-QList<Segment> scan(const QString &sql, SqlDriverType driver)
+/* where a scan starts: the terminator in effect and whether the text opens a
+ * line (StatementStream resumes mid-script; a whole script starts fresh) */
+struct ScanStart
+{
+    QString delim = QStringLiteral(";");
+    bool atLineStart = true;
+};
+
+/* the script's segments, the last one unterminated (possibly empty);
+ * `endDelim` gets the terminator in effect at the end, which is also the
+ * one the last segment started under (a DELIMITER line ends a segment) */
+QList<Segment> scan(const QString &sql, SqlDriverType driver, const ScanStart &start = {},
+                    QString *endDelim = nullptr)
 {
     const bool mysql = driver == SqlDriverType::Mysql;
     const bool pg = driver == SqlDriverType::Postgres;
@@ -65,9 +77,9 @@ QList<Segment> scan(const QString &sql, SqlDriverType driver)
         QRegularExpression::CaseInsensitiveOption);
 
     QList<Segment> out;
-    QString delim = QStringLiteral(";");
+    QString delim = start.delim;
     Segment cur;
-    bool atLineStart = true;
+    bool atLineStart = start.atLineStart;
     const int n = sql.size();
 
     const auto close = [&](int end, int delimEnd) {
@@ -115,6 +127,9 @@ QList<Segment> scan(const QString &sql, SqlDriverType driver)
             continue;
         }
         if(ch == QLatin1Char('/') && next == QLatin1Char('*')) {
+            /* the server runs a version comment's text (opened with "!") */
+            if(mysql && i + 2 < n && sql[i + 2] == QLatin1Char('!'))
+                cur.hasCode = true;
             const int e = sql.indexOf(QStringLiteral("*/"), i + 2);
             i = e < 0 ? n : e + 2;
             continue;
@@ -147,6 +162,8 @@ QList<Segment> scan(const QString &sql, SqlDriverType driver)
         ++i;
     }
     close(n, n);
+    if(endDelim)
+        *endDelim = delim;
     return out;
 }
 
@@ -192,4 +209,56 @@ StatementSpan statementSpanAt(const QString &sql, int pos, SqlDriverType driver)
             return {s.start, s.end};
     }
     return {pos, pos};
+}
+
+StatementStream::StatementStream(SqlDriverType driver)
+    : m_driver(driver), m_delim(QStringLiteral(";"))
+{}
+
+void StatementStream::feed(const QString &text, bool atEnd)
+{
+    /* drop what next() has already handed out, so m_ready stays small */
+    if(m_taken > 0) {
+        m_ready.remove(0, m_taken);
+        m_taken = 0;
+    }
+    m_text += text;
+    QString endDelim;
+    const QList<Segment> segments = scan(m_text, m_driver, {m_delim, m_atLineStart}, &endDelim);
+    /* the last segment is still open unless the script ends here; every
+     * segment before it ended on a terminator or a DELIMITER line, which
+     * later text can't move */
+    const qsizetype complete = atEnd ? segments.size() : segments.size() - 1;
+    int line = m_line;
+    qsizetype counted = 0; /* m_text before this is counted into `line` */
+    for(qsizetype k = 0; k < complete; ++k) {
+        const Segment &s = segments[k];
+        if(!s.hasCode)
+            continue;
+        int first = s.start; /* the statement's line is its first non-blank one */
+        while(first < s.end && m_text[first].isSpace())
+            ++first;
+        line += int(QStringView(m_text).mid(counted, first - counted).count(QLatin1Char('\n')));
+        counted = first;
+        m_ready.append({textOf(m_text, s), line});
+    }
+    const qsizetype consumed = atEnd ? m_text.size() : segments.last().start;
+    line += int(QStringView(m_text).mid(counted, consumed - counted).count(QLatin1Char('\n')));
+    m_line = line;
+    if(consumed > 0)
+        m_atLineStart = m_text[consumed - 1] == QLatin1Char('\n');
+    m_delim = endDelim;
+    m_text.remove(0, consumed);
+}
+
+bool StatementStream::next(QString *statement, int *line)
+{
+    if(m_taken >= m_ready.size())
+        return false;
+    const QPair<QString, int> &ready = m_ready[m_taken++];
+    if(statement)
+        *statement = ready.first;
+    if(line)
+        *line = ready.second;
+    return true;
 }

@@ -16,7 +16,45 @@ private slots:
     void dialects();
     void statementAt_data();
     void statementAt();
+    void versionComments_data();
+    void versionComments();
+    /* StatementStream fed a line, two, three or all at a time gives what
+     * splitStatements() gives for the whole script */
+    void stream_data();
+    void stream();
+    void streamDialects_data();
+    void streamDialects();
+    void streamLines();
 };
+
+namespace {
+/* `sql` through a StatementStream, `linesPerFeed` whole lines per feed */
+QStringList streamed(const QString &sql, SqlDriverType driver, int linesPerFeed)
+{
+    QStringList lines;
+    for(qsizetype from = 0; from < sql.size();) {
+        const qsizetype nl = sql.indexOf(QLatin1Char('\n'), from);
+        const qsizetype to = nl < 0 ? sql.size() : nl + 1;
+        lines << sql.mid(from, to - from);
+        from = to;
+    }
+    StatementStream stream(driver);
+    QStringList out;
+    QString statement;
+    for(qsizetype i = 0; i < lines.size(); i += linesPerFeed) {
+        const bool last = i + linesPerFeed >= lines.size();
+        stream.feed(lines.mid(i, linesPerFeed).join(QString()), last);
+        while(stream.next(&statement))
+            out << statement;
+    }
+    if(lines.isEmpty()) {
+        stream.feed(QString(), true);
+        while(stream.next(&statement))
+            out << statement;
+    }
+    return out;
+}
+} // namespace
 
 void TestSqlSplit::split_data()
 {
@@ -184,6 +222,87 @@ void TestSqlSplit::statementAt()
     QFETCH(int, pos);
     QFETCH(QString, expected);
     QCOMPARE(::statementAt(sql, pos), expected);
+}
+
+void TestSqlSplit::versionComments_data()
+{
+    QTest::addColumn<QString>("sql");
+    QTest::addColumn<SqlDriverType>("driver");
+    QTest::addColumn<QStringList>("expected");
+
+    /* mysqldump's header and triggers: the server runs them */
+    QTest::newRow("MySQL version comment is a statement")
+        << "/*!40101 SET NAMES utf8mb4 */;\n/* plain */;\nSELECT 1;" << SqlDriverType::Mysql
+        << QStringList{"/*!40101 SET NAMES utf8mb4 */", "SELECT 1"};
+    QTest::newRow("mysqldump trigger")
+        << "DELIMITER ;;\n/*!50003 CREATE*/ /*!50017 DEFINER=`r`@`%`*/ /*!50003 TRIGGER t "
+           "AFTER INSERT ON a FOR EACH ROW BEGIN\n  UPDATE b SET n = n + 1;\nEND */;;\n"
+           "DELIMITER ;\nSELECT 2;"
+        << SqlDriverType::Mysql
+        << QStringList{"/*!50003 CREATE*/ /*!50017 DEFINER=`r`@`%`*/ /*!50003 TRIGGER t AFTER "
+                       "INSERT ON a FOR EACH ROW BEGIN\n  UPDATE b SET n = n + 1;\nEND */",
+                       "SELECT 2"};
+    QTest::newRow("PostgreSQL has no version comments")
+        << "/*!40101 SET NAMES utf8mb4 */;\nSELECT 1;" << SqlDriverType::Postgres
+        << QStringList{"SELECT 1"};
+}
+
+void TestSqlSplit::versionComments()
+{
+    QFETCH(QString, sql);
+    QFETCH(SqlDriverType, driver);
+    QFETCH(QStringList, expected);
+    QCOMPARE(splitStatements(sql, driver), expected);
+    QCOMPARE(streamed(sql, driver, 1), expected);
+}
+
+void TestSqlSplit::stream_data()
+{
+    split_data();
+}
+
+void TestSqlSplit::stream()
+{
+    QFETCH(QString, sql);
+    QFETCH(QStringList, expected);
+    for(int lines : {1, 2, 3, 1000})
+        QCOMPARE(streamed(sql, SqlDriverType::Mysql, lines), expected);
+}
+
+void TestSqlSplit::streamDialects_data()
+{
+    dialects_data();
+}
+
+void TestSqlSplit::streamDialects()
+{
+    QFETCH(QString, sql);
+    QFETCH(SqlDriverType, driver);
+    QFETCH(QStringList, expected);
+    for(int lines : {1, 2, 3, 1000})
+        QCOMPARE(streamed(sql, driver, lines), expected);
+}
+
+void TestSqlSplit::streamLines()
+{
+    /* each statement's line is where its first non-blank text is, its
+     * comments included, across feeds and DELIMITER lines */
+    const QString sql = QStringLiteral("SELECT 1;\n\n-- note\nSELECT 2;\nDELIMITER //\n"
+                                       "CREATE PROCEDURE p()\nBEGIN\n  SELECT 'a;\nb';\nEND//\n"
+                                       "DELIMITER ;\n\n  SELECT 3");
+    StatementStream stream(SqlDriverType::Mysql);
+    const QStringList lines = sql.split(QLatin1Char('\n'));
+    for(int i = 0; i < lines.size(); ++i) {
+        const bool last = i + 1 == lines.size();
+        stream.feed(last ? lines[i] : lines[i] + QLatin1Char('\n'), last);
+    }
+    QList<int> found;
+    QString statement;
+    int line = 0;
+    while(stream.next(&statement, &line))
+        found << line;
+    QCOMPARE(found, (QList<int>{1, 3, 6, 13}));
+    QCOMPARE(stream.pending(), 0);
 }
 
 QTEST_GUILESS_MAIN(TestSqlSplit)
