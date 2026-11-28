@@ -69,9 +69,10 @@ private slots:
 void TestScriptRun::runsEveryStatement()
 {
     QTemporaryDir dir;
-    const QString script =
-        write(dir, "ok.sql", "\xEF\xBB\xBF" "CREATE TABLE t (n INTEGER);\nINSERT INTO t VALUES (1);\n"
-                             "INSERT INTO t VALUES (2)");
+    const QString script = write(dir, "ok.sql",
+                                 "\xEF\xBB\xBF"
+                                 "CREATE TABLE t (n INTEGER);\nINSERT INTO t VALUES (1);\n"
+                                 "INSERT INTO t VALUES (2)");
     auto c = open(dir.filePath("db.sqlite"));
     ScriptRun::Options options;
     options.file = script;
