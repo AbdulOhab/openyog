@@ -105,6 +105,10 @@ private:
     QStringList m_columns;                   /* the source's, as last read */
     QList<ExternalData::ColumnType> m_types; /* per source column, for a new table */
     QList<bool> m_binary;                    /* per source column */
+    /* a database table source's own: per column NOT NULL, and its primary
+     * key's columns in key order (both empty for a file) */
+    QList<bool> m_notNull;
+    QStringList m_sourceKey;
     bool m_running = false, m_done = false;
     std::shared_ptr<std::atomic_bool> m_cancel;
     QString m_result;

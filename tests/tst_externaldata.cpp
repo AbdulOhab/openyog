@@ -237,6 +237,13 @@ private slots:
         Plan p =
             planFor("people", {"id", "name", "salary", "joined", "active", "code", "note"}, types);
         QVERIFY(createTableSql(c.get(), p).contains("\"active\" INTEGER"));
+        /* a database table's primary key and NOT NULL come along */
+        Plan keyed = p;
+        keyed.columns[0].notNull = true;
+        keyed.primaryKey = {"id"};
+        const QString keyedSql = createTableSql(c.get(), keyed);
+        QVERIFY2(keyedSql.contains("\"id\" INTEGER NOT NULL"), qPrintable(keyedSql));
+        QVERIFY2(keyedSql.contains("PRIMARY KEY (\"id\")"), qPrintable(keyedSql));
         qint64 n = 0;
         QString error;
         QList<qint64> progress;

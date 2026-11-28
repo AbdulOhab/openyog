@@ -700,6 +700,10 @@ QStringList MainWindow::selftestImportExternal(const QString &spec)
             return true;
         });
     out << QStringLiteral("importexternal rows: %1%2").arg(rows).arg(error);
+    /* the table it made, on one line: its keys and NOT NULLs */
+    QString ddlError;
+    out << QStringLiteral("importexternal ddl: ") +
+               c->showCreate(QStringLiteral("TABLE"), db, table, &ddlError).simplified();
     c->query(QStringLiteral("DROP TABLE %1").arg(qualified), nullptr, nullptr);
     tab->refreshBrowser();
     return out;

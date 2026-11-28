@@ -886,10 +886,17 @@ QString createTableSql(IDbConnection *target, const Plan &plan)
 {
     QStringList columns;
     for(const Mapping &m : plan.columns)
-        columns << QStringLiteral("  %1 %2").arg(target->quoteIdent(m.target),
-                                                 m.declared.trimmed().isEmpty()
-                                                     ? sqlType(m.type, target->driverType())
-                                                     : m.declared.trimmed());
+        columns << QStringLiteral("  %1 %2%3")
+                       .arg(target->quoteIdent(m.target),
+                            m.declared.trimmed().isEmpty() ? sqlType(m.type, target->driverType())
+                                                           : m.declared.trimmed(),
+                            m.notNull ? QStringLiteral(" NOT NULL") : QString());
+    if(!plan.primaryKey.isEmpty()) {
+        QStringList key;
+        for(const QString &c : plan.primaryKey)
+            key << target->quoteIdent(c);
+        columns << QStringLiteral("  PRIMARY KEY (%1)").arg(key.join(QStringLiteral(", ")));
+    }
     return QStringLiteral("CREATE TABLE %1 (\n%2\n)")
         .arg(target->qualify(plan.database, plan.table), columns.join(QStringLiteral(",\n")));
 }

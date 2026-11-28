@@ -100,11 +100,12 @@ QString describe(const ColumnType &type); /* for the wizard: "whole number" … 
 /* ---- the import ---------------------------------------------------------- */
 struct Mapping
 {
-    int source = 0;      /* the source column's index */
-    QString target;      /* the target column */
-    ColumnType type;     /* a new table's column type; Boolean values are written 1/0 */
-    QString declared;    /* the type as typed in the wizard, used instead of `type`'s */
-    bool binary = false; /* raw bytes from a database: a hex literal */
+    int source = 0;       /* the source column's index */
+    QString target;       /* the target column */
+    ColumnType type;      /* a new table's column type; Boolean values are written 1/0 */
+    QString declared;     /* the type as typed in the wizard, used instead of `type`'s */
+    bool binary = false;  /* raw bytes from a database: a hex literal */
+    bool notNull = false; /* a new table's column NOT NULL, as the source table's was */
 };
 struct Plan
 {
@@ -112,6 +113,9 @@ struct Plan
     bool createTable = false; /* make the table from the mappings first */
     bool emptyFirst = false;  /* an existing table: its rows out first */
     QList<Mapping> columns;
+    /* a new table's primary key, target column names in key order: the
+     * source table's own, when every one of its columns comes along */
+    QStringList primaryKey;
     int rowsPerInsert = 100;
 };
 /* the CREATE TABLE a plan with createTable makes */

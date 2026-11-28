@@ -15,6 +15,7 @@
 #include <QHBoxLayout>
 #include <QHeaderView>
 #include <QLabel>
+#include <QMap>
 #include <QLineEdit>
 #include <QLocale>
 #include <QMessageBox>
@@ -30,6 +31,8 @@
 #include <QThreadPool>
 #include <QTimer>
 #include <QVBoxLayout>
+
+#include <algorithm>
 
 using namespace ExternalData;
 
@@ -502,8 +505,10 @@ void ExternalDataDialog::buildMapping()
     for(const TypeGuess &g : std::as_const(guesses))
         m_types << g.type();
     m_binary = QList<bool>(m_columns.size(), false);
+    m_notNull = QList<bool>(m_columns.size(), false);
+    m_sourceKey.clear();
     if(fromTable) {
-        /* the source table's own types */
+        /* the source table's own types, NOT NULL and primary key */
         const int i = m_sourceConn->currentIndex();
         if(IDbConnection *c = m_sources[i].connection(m_sourceDb->currentText())) {
             const DbResultSet cols =
@@ -511,7 +516,14 @@ void ExternalDataDialog::buildMapping()
             for(int k = 0; k < m_columns.size() && k < cols.rows.size(); ++k) {
                 m_types[k] = fromSqlType(cols.rows[k].value(1));
                 m_binary[k] = m_types[k].kind == ColumnType::Binary;
+                m_notNull[k] = cols.rows[k].value(2) == QStringLiteral("NO");
             }
+            QMap<int, QString> key; /* Seq_in_index → column */
+            for(const QStringList &r :
+                c->listIndexes(m_sourceDb->currentText(), m_sourceTable->currentText()).rows)
+                if(r.value(2) == QStringLiteral("PRIMARY"))
+                    key.insert(r.value(3).toInt(), r.value(4));
+            m_sourceKey = key.values();
         }
     }
     QStringList targetColumns, targetTypes;
@@ -525,8 +537,13 @@ void ExternalDataDialog::buildMapping()
 
     m_mappingNote->setText(
         isNew ? QStringLiteral("Untick a column to leave it out. The types are a guess from the "
-                               "data%1: change any of them.")
-                    .arg(fromTable ? QStringLiteral(" (the source table's own)") : QString())
+                               "data%1: change any of them.%2")
+                    .arg(fromTable ? QStringLiteral(" (the source table's own)") : QString(),
+                         fromTable ? QStringLiteral(" The new table keeps the source's primary "
+                                                    "key and NOT NULL columns; defaults and "
+                                                    "auto-increment differ by server and don't "
+                                                    "come along.")
+                                   : QString())
               : QStringLiteral("Each source column goes into the target column picked for it, or "
                                "nowhere."));
     m_mapping->clearContents();
@@ -603,6 +620,7 @@ Plan ExternalDataDialog::plan(QString *error) const
             m.target = m_mapping->item(i, MTarget) ? m_mapping->item(i, MTarget)->text().trimmed()
                                                    : QString();
             m.type = m_types.value(i);
+            m.notNull = m_notNull.value(i);
             if(auto *type = qobject_cast<QComboBox *>(m_mapping->cellWidget(i, MType)))
                 if(type->currentText().trimmed() != sqlType(m.type, m_target.driver))
                     m.declared = type->currentText().trimmed();
@@ -627,6 +645,21 @@ Plan ExternalDataDialog::plan(QString *error) const
     }
     if(p.columns.isEmpty() && error)
         *error = QStringLiteral("No column goes anywhere: tick or pick at least one.");
+    /* the source's primary key, under the names its columns get here; with
+     * one of its columns left out there is no key to keep */
+    if(p.createTable && !m_sourceKey.isEmpty()) {
+        for(const QString &keyColumn : m_sourceKey) {
+            const auto it =
+                std::find_if(p.columns.cbegin(), p.columns.cend(), [&](const Mapping &m) {
+                    return m_columns.value(m.source) == keyColumn;
+                });
+            if(it == p.columns.cend()) {
+                p.primaryKey.clear();
+                break;
+            }
+            p.primaryKey << it->target;
+        }
+    }
     return p;
 }
 
