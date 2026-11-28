@@ -111,6 +111,7 @@ public:
     void selftestSetEditorText(const QString &sql);           /* --sql= selftest */
     QStringList selftestCompletions(const QString &sql);      /* --completeat= selftest */
     void selftestDoubleClickBrowserItem(const QString &path); /* --dblclicktreepath= selftest */
+    void selftestRefreshBrowser(); /* --refreshbrowser selftest: the toolbar's Refresh */
     void copySelectedTableToHost();                  /* Table menu + --copytablehost selftest */
     void selftestRunAgain();                         /* --runagain selftest: F9 a second time */
     void selftestExplain(const QString &mode);       /* --explain=json|plain selftest */

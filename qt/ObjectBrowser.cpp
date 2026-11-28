@@ -505,23 +505,25 @@ void ObjectBrowser::loadDatabases(IDbConnection *conn, const QString &currentDb,
         m_tree->currentItem() ? pathOf(m_tree->currentItem()) : QStringList();
     const int scrollPos = m_tree->verticalScrollBar()->value();
     const QString rootText = root->text(0);
+    /* a tree with databases in it is being refreshed, not loaded: it keeps
+     * what the user opened and closed, and autoDrill opens nothing */
+    const bool firstLoad = root->childCount() == 0;
 
     qDeleteAll(root->takeChildren()); /* takeChildren() only detaches them */
 
     /* schema-level population, shared by both branches below: fills `dbItem`
      * (a KDatabase node) with the standard six folders, then — if it's the
-     * one matching currentDb AND the user hasn't browsed into it yet (no
-     * entry for it in expandedPaths) — selects/expands it and opens its
-     * Tables folder straight away, like SQLyog does for a fresh connect or
-     * database switch. Once the database has its own expand state (say,
-     * Functions open and Tables deliberately left collapsed), a later
-     * refresh must not override that — the expandedPaths restore loop
-     * below already reproduces whatever was actually open. `physDb` is
+     * one matching currentDb on the tree's first load — selects/expands it
+     * and opens its Tables folder straight away, like SQLyog does for a
+     * fresh connect. A refresh opens nothing (upstream's refresh leaves only
+     * the server node open): the expandedPaths restore loop below
+     * reproduces whatever the user had open, and a database they closed
+     * stays closed. `physDb` is
      * what every descendant inherits (empty for MySQL/SQLite, the owning
      * physical database for Postgres). */
     const auto populateSchema = [&](QTreeWidgetItem *dbItem, const QString &dbName,
                                     const QString &physDb) {
-        if(!autoDrill || currentDb != dbName)
+        if(!autoDrill || !firstLoad || currentDb != dbName)
             return;
         dbItem->setSelected(true);
         const QStringList dbPath = physDb.isEmpty() ? QStringList{rootText, dbName}

@@ -256,6 +256,9 @@ int main(int argc, char *argv[])
             expandTreePath = a.mid(QStringLiteral("--expandtreepath=").size());
             treeActions.append({QStringLiteral("expand"), expandTreePath});
         }
+        /* --refreshbrowser: the toolbar's Refresh, in its place among the tree gestures */
+        if(a == QStringLiteral("--refreshbrowser"))
+            treeActions.append({QStringLiteral("refresh"), QString()});
         if(a.startsWith(QStringLiteral("--dumptree=")))
             dumpTreePaths.append(a.mid(QStringLiteral("--dumptree=").size()));
         if(a == QStringLiteral("--dumpeditor"))
@@ -921,6 +924,8 @@ int main(int argc, char *argv[])
                             w->selftestClickBrowserItem(path);
                         else if(verb == QStringLiteral("dblclick"))
                             w->selftestDoubleClickBrowserItem(path);
+                        else if(verb == QStringLiteral("refresh"))
+                            w->selftestRefreshBrowser();
                     }
                     for(const QString &dumpPath : dumpTreePaths) {
                         QTextStream(stdout) << "---- tree @ " << dumpPath << '\n';

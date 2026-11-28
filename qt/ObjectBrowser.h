@@ -65,7 +65,8 @@ public:
      * one that needs a side connection resolved on expand. autoDrill:
      * when currentDb matches, also select/expand it and jump straight
      * into its Tables folder (SQLyog's "show me my tables" reflex on a
-     * fresh connect/refresh) — pass false when the tree is already being
+     * fresh connect; a refresh of a tree already loaded keeps its own open
+     * and closed nodes and drills into nothing) — pass false when the tree is already being
      * browsed and this call is just a database switch, so the top-level
      * node only reveals its own schema list instead of also diving two
      * levels deeper than an ordinary expand-arrow click would. */

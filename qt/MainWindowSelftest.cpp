@@ -272,6 +272,11 @@ void MainWindow::selftestClickBrowserItem(const QString &path)
         tab->clickBrowserItem(path);
 }
 
+void MainWindow::selftestRefreshBrowser()
+{
+    refreshBrowser();
+}
+
 void MainWindow::selftestCollapseBrowserItem(const QString &path)
 {
     if(auto *tab = currentTab())
