@@ -13,6 +13,7 @@
  *   openyog --screenshot=FILE.png --fkdlg              render the Foreign Keys dialog
  *   openyog --fmtsql="SELECT …"                        print the formatted SQL, exit
  *   openyog --comptest                                 autocomplete self-check
+ *   openyog --connmanagertest                          connection manager's saved list
  *   openyog --sqlitetest=FILE.sqlite                   SQLite driver shape self-check
  *   openyog --pgtest=host:port:user:pw:db              PostgreSQL driver shape self-check
  *   openyog --mongotest=host:port:user:pw              MongoDB client and notation self-check
@@ -352,6 +353,8 @@ int main(int argc, char *argv[])
             previewTheme = a.mid(QStringLiteral("--previewtheme=").size());
         if(a == QStringLiteral("--comptest"))
             return Selftest::compTest(argc, argv);
+        if(a == QStringLiteral("--connmanagertest"))
+            return Selftest::connManagerTest(argc, argv);
         if(a.startsWith(QStringLiteral("--opentable="))) {
             const QStringList parts = a.mid(12).split(':');
             if(parts.size() == 2)

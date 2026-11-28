@@ -84,7 +84,7 @@ set(SELFTEST_ENV
     "OPENYOG_SSH_DIR=${CMAKE_CURRENT_BINARY_DIR}/ssh"
     "SSH_AUTH_SOCK="
     "DBUS_SESSION_BUS_ADDRESS=unix:path=${SELFTEST_RUNTIME}/no-bus")
-foreach(flag comptest stmtattest casetest filtertest icontest shortcuttest)
+foreach(flag comptest stmtattest casetest filtertest icontest shortcuttest connmanagertest)
     add_test(NAME selftest_${flag} COMMAND openyog --${flag})
     set_tests_properties(selftest_${flag} PROPERTIES ENVIRONMENT "${SELFTEST_ENV}")
 endforeach()

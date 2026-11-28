@@ -1,8 +1,10 @@
 /* OpenYog — standalone selftests: result export formats, menu shortcuts, statementAt(), keyword
- * case, the embedded icons, the Custom Filter's WHERE, the OS keychain, and autocomplete.
+ * case, the embedded icons, the Custom Filter's WHERE, the OS keychain, autocomplete, and the
+ * connection manager's saved list.
  * Declared in Selftest.h; qt/main.cpp runs one per flag. */
 #include "Selftest.h"
 #include "MainWindow.h"
+#include "ConnectionDialog.h"
 #include "ConnectionParams.h"
 #include "ConnectionStore.h"
 #include "ResultExport.h"
@@ -16,6 +18,11 @@
 
 #include <QApplication>
 #include <QAction>
+#include <QComboBox>
+#include <QInputDialog>
+#include <QMessageBox>
+#include <QPushButton>
+#include <QTimer>
 #include <QDir>
 #include <QKeyEvent>
 #include <QKeySequence>
@@ -442,6 +449,109 @@ int compTest(int &argc, char **argv)
                         << (okDot ? "  PASS" : "  FAIL") << " | no popup inside a string"
                         << (okStr ? "  PASS\n" : "  FAIL\n");
     return (ok && okT && okC && ok1 && ok3 && okDot && okStr && okDown) ? 0 : 1;
+}
+
+/* --connmanagertest — the connection manager's saved list, as GitHub issues
+ * #2 and #3 found it: picking a saved connection enables Rename, New… asks
+ * a name and selects it, so Save adds a connection and leaves the one picked
+ * before as it was, and a name in use is refused. Uses (and removes) saved
+ * connections of its own. */
+int connManagerTest(int &argc, char **argv)
+{
+    QApplication app(argc, argv);
+    const QString kept = QStringLiteral("connmanagertest kept");
+    const QString added = QStringLiteral("connmanagertest added");
+    const QString renamed = QStringLiteral("connmanagertest renamed");
+    for(const QString &n : {kept, added, renamed})
+        ConnectionStore::remove(n);
+    ConnectionParams p;
+    p.name = kept;
+    p.host = QStringLiteral("kept.example");
+    p.user = QStringLiteral("keptuser");
+    p.port = 3307;
+    ConnectionStore::save(p);
+
+    /* answers each dialog that comes up while the test runs: an input box
+     * with `reply`, a message box (the name-in-use warning) with OK */
+    QString reply, warned;
+    QTimer answerer;
+    QObject::connect(&answerer, &QTimer::timeout, [&reply, &warned] {
+        for(QWidget *w : QApplication::topLevelWidgets()) {
+            if(!w->isVisible())
+                continue;
+            if(auto *in = qobject_cast<QInputDialog *>(w)) {
+                in->setTextValue(reply);
+                in->accept();
+            } else if(auto *box = qobject_cast<QMessageBox *>(w)) {
+                warned = box->text();
+                box->accept();
+            }
+        }
+    });
+    answerer.start(10);
+
+    ConnectionDialog dlg;
+    dlg.show();
+    QComboBox *saved = nullptr;
+    QPushButton *newBtn = nullptr, *saveBtn = nullptr, *renameBtn = nullptr;
+    for(QPushButton *b : dlg.findChildren<QPushButton *>()) {
+        const QString t = b->text().remove(QLatin1Char('&'));
+        if(t == QStringLiteral("New…"))
+            newBtn = b;
+        else if(t == QStringLiteral("Save"))
+            saveBtn = b;
+        else if(t == QStringLiteral("Rename…"))
+            renameBtn = b;
+    }
+    /* the Saved Connections combo is the one listing `kept` */
+    for(QComboBox *c : dlg.findChildren<QComboBox *>())
+        if(c->findText(kept) >= 0)
+            saved = c;
+    if(!saved || !newBtn || !saveBtn || !renameBtn) {
+        QTextStream(stdout) << "connmanagertest: dialog widgets not found  FAIL\n";
+        return 1;
+    }
+
+    QList<QPair<QString, bool>> checks;
+    checks << qMakePair(QStringLiteral("Rename off with nothing picked"), !renameBtn->isEnabled());
+    saved->setCurrentIndex(saved->findText(kept));
+    emit saved->activated(saved->currentIndex());
+    checks << qMakePair(QStringLiteral("picking a saved connection enables Rename"),
+                        renameBtn->isEnabled());
+
+    reply = kept;
+    newBtn->click();
+    checks << qMakePair(QStringLiteral("New… refuses a name in use"),
+                        warned.contains(kept) && saved->currentText() == kept);
+
+    reply = added;
+    newBtn->click();
+    checks << qMakePair(QStringLiteral("New… selects its name"), saved->currentText() == added);
+    checks << qMakePair(QStringLiteral("a new name can be renamed before Save"),
+                        renameBtn->isEnabled());
+    reply = renamed;
+    renameBtn->click();
+    checks << qMakePair(QStringLiteral("Rename changes the unsaved name"),
+                        saved->currentText() == renamed && saved->findText(added) < 0);
+
+    saveBtn->click();
+    ConnectionParams k;
+    const bool keptOk =
+        ConnectionStore::load(kept, &k) && k.host == p.host && k.user == p.user && k.port == p.port;
+    checks << qMakePair(QStringLiteral("Save leaves the connection picked before as it was"),
+                        keptOk);
+    checks << qMakePair(QStringLiteral("Save adds the new connection"),
+                        ConnectionStore::storedNames().contains(renamed));
+
+    bool all = true;
+    for(const auto &c : std::as_const(checks)) {
+        QTextStream(stdout) << "connmanagertest: " << c.first
+                            << (c.second ? "  PASS\n" : "  FAIL\n");
+        all = all && c.second;
+    }
+    for(const QString &n : {kept, added, renamed})
+        ConnectionStore::remove(n);
+    return all ? 0 : 1;
 }
 
 } // namespace Selftest

@@ -57,6 +57,14 @@ private slots:
 
 private:
     void updateButtonState();
+    /* the form emptied for a new connection, Save Password ticked */
+    void clearForm();
+    /* takes a New… name that was never saved out of the list again once
+     * another entry is picked */
+    void dropPendingName();
+    /* warns and returns true when `name` is already in the list: Save,
+     * Clone and Rename would otherwise write over that connection */
+    bool refuseTakenName(const QString &title, const QString &name);
     /* whether the current driver tab's "Save Password" box is checked
      * (SQLite has no password field, so it's always "yes, nothing to
      * hide") — read at Save/Clone time, not persisted itself: an unticked
@@ -68,6 +76,8 @@ private:
     void setParams(const ConnectionParams &p);
 
     QComboBox *m_saved = nullptr;
+    /* the name New… put in the list, until it is saved or left */
+    QString m_pendingName;
     QPushButton *m_clone = nullptr;
     QPushButton *m_save = nullptr;
     QPushButton *m_rename = nullptr;

@@ -541,15 +541,38 @@ bool ConnectionDialog::eventFilter(QObject *watched, QEvent *event)
 
 void ConnectionDialog::updateButtonState()
 {
-    const bool haveSel = m_saved->count() > 0 && !m_saved->currentText().trimmed().isEmpty();
-    m_clone->setEnabled(haveSel);
+    const bool haveSel =
+        m_saved->currentIndex() >= 0 && !m_saved->currentText().trimmed().isEmpty();
+    /* a New… name not saved yet can be renamed, but there is nothing to
+     * clone or delete, as upstream's NewConnection() leaves them */
+    const bool pending = haveSel && m_saved->currentText() == m_pendingName;
+    m_clone->setEnabled(haveSel && !pending);
     m_rename->setEnabled(haveSel);
-    m_delete->setEnabled(haveSel);
+    m_delete->setEnabled(haveSel && !pending);
+}
+
+bool ConnectionDialog::refuseTakenName(const QString &title, const QString &name)
+{
+    if(m_saved->findText(name) < 0)
+        return false;
+    QMessageBox::warning(this, title,
+                         QStringLiteral("A connection named '%1' already exists.").arg(name));
+    return true;
+}
+
+void ConnectionDialog::dropPendingName()
+{
+    if(m_pendingName.isEmpty())
+        return;
+    if(const int i = m_saved->findText(m_pendingName); i >= 0)
+        m_saved->removeItem(i);
+    m_pendingName.clear();
 }
 
 void ConnectionDialog::reloadSavedList()
 {
     const QString keep = m_saved->currentText();
+    m_pendingName.clear(); /* saved by now, or dropped with the list */
     m_saved->blockSignals(true);
     m_saved->clear();
     m_saved->addItems(ConnectionStore::storedNames());
@@ -561,12 +584,37 @@ void ConnectionDialog::reloadSavedList()
 
 void ConnectionDialog::loadSelected()
 {
+    if(m_saved->currentText() != m_pendingName)
+        dropPendingName();
     ConnectionParams p;
     if(ConnectionStore::load(m_saved->currentText(), &p))
         setParams(p);
+    updateButtonState();
 }
 
+/* New…: the name first, as upstream's IDD_CONNECTIONNAME asks it, then put
+ * in the list and selected, so Save writes a new entry and never the one
+ * that was picked before */
 void ConnectionDialog::newConnection()
+{
+    bool ok = false;
+    const QString name =
+        QInputDialog::getText(this, QStringLiteral("New Connection"), QStringLiteral("Name:"),
+                              QLineEdit::Normal, QStringLiteral("New Connection"), &ok)
+            .trimmed();
+    if(!ok || name.isEmpty())
+        return;
+    dropPendingName();
+    if(refuseTakenName(QStringLiteral("New Connection"), name))
+        return;
+    m_pendingName = name;
+    m_saved->addItem(name);
+    m_saved->setCurrentIndex(m_saved->count() - 1);
+    clearForm();
+    updateButtonState();
+}
+
+void ConnectionDialog::clearForm()
 {
     setParams(ConnectionParams{});
     /* setParams() unticks Save Password for an empty one, reading it as
@@ -590,6 +638,7 @@ void ConnectionDialog::saveConnection()
     const int i = m_saved->findText(p.name);
     if(i >= 0)
         m_saved->setCurrentIndex(i);
+    updateButtonState();
 }
 
 void ConnectionDialog::cloneConnection()
@@ -598,7 +647,8 @@ void ConnectionDialog::cloneConnection()
     const QString name = QInputDialog::getText(
         this, QStringLiteral("Clone Connection"), QStringLiteral("Name for the copy:"),
         QLineEdit::Normal, m_saved->currentText() + QStringLiteral(" (copy)"), &ok);
-    if(!ok || name.trimmed().isEmpty())
+    if(!ok || name.trimmed().isEmpty() ||
+       refuseTakenName(QStringLiteral("Clone Connection"), name.trimmed()))
         return;
     ConnectionParams p = params();
     p.name = name.trimmed();
@@ -608,6 +658,7 @@ void ConnectionDialog::cloneConnection()
     reloadSavedList();
     if(int i = m_saved->findText(p.name); i >= 0)
         m_saved->setCurrentIndex(i);
+    updateButtonState();
 }
 
 bool ConnectionDialog::savePasswordChecked() const
@@ -630,8 +681,14 @@ void ConnectionDialog::renameConnection()
     const QString name =
         QInputDialog::getText(this, QStringLiteral("Rename Connection"),
                               QStringLiteral("New name:"), QLineEdit::Normal, oldName, &ok);
-    if(!ok || name.trimmed().isEmpty() || name == oldName)
+    if(!ok || name.trimmed().isEmpty() || name.trimmed() == oldName ||
+       refuseTakenName(QStringLiteral("Rename Connection"), name.trimmed()))
         return;
+    if(oldName == m_pendingName) { /* not saved yet: only the list holds it */
+        m_pendingName = name.trimmed();
+        m_saved->setItemText(m_saved->currentIndex(), m_pendingName);
+        return;
+    }
     if(!ConnectionStore::rename(oldName, name.trimmed())) {
         QMessageBox::warning(this, QStringLiteral("Rename Connection"),
                              QStringLiteral("Could not rename '%1'.").arg(oldName));
@@ -657,7 +714,7 @@ void ConnectionDialog::deleteConnection()
     if(m_saved->count())
         loadSelected();
     else
-        newConnection();
+        clearForm();
 }
 
 bool ConnectionDialog::confirmSshHostKey(QWidget *parent, const ConnectionParams &p)

@@ -31,7 +31,8 @@ int schemaTest(int &argc, char **argv, const QString &server);
 int mongoTest(const QString &server);
 
 /* SelftestMisc.cpp: --exporttest=DIR, --shortcuttest, --stmtattest,
- * --casetest, --icontest, --filtertest, --keychaintest, --comptest */
+ * --casetest, --icontest, --filtertest, --keychaintest, --comptest,
+ * --connmanagertest */
 int exportTest(const QString &dir);
 int shortcutTest(int &argc, char **argv);
 int stmtAtTest();
@@ -40,6 +41,7 @@ int iconTest(int &argc, char **argv);
 int filterTest();
 int keychainTest(int &argc, char **argv);
 int compTest(int &argc, char **argv);
+int connManagerTest(int &argc, char **argv);
 
 /* the driver selftests' shared part (SelftestServer.cpp): queryLimited()
  * keeps and counts what it should and leaves the connection usable; one
