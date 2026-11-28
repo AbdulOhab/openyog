@@ -627,15 +627,7 @@ void MainWindow::buildDatabaseMenu()
     QAction *dbRunScript =
         dbImport->addAction(QStringLiteral("&Execute SQL Script…\tCtrl+Shift+Q"));
     dbRunScript->setIcon(Icons::get(QStringLiteral("execbatch_16.ico")));
-    connect(dbRunScript, &QAction::triggered, this, [this] {
-        if(auto *t = currentTab()) {
-            const QString f =
-                QFileDialog::getOpenFileName(this, QStringLiteral("Execute SQL script"), QString(),
-                                             QStringLiteral("SQL (*.sql);;All (*)"));
-            if(!f.isEmpty())
-                t->openSqlFile(f);
-        }
-    });
+    connect(dbRunScript, &QAction::triggered, this, [this] { executeSqlScript(); });
     database->addSeparator();
     QAction *schemaHtml = database->addAction(
         QStringLiteral("Create Schema For Database In &HTML…\tCtrl+Shift+Alt+S"));

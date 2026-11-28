@@ -42,6 +42,11 @@ openyog_unit_test(tst_datasync "${QT_SRC}/DataSync.cpp" "${QT_SRC}/SqlDump.cpp"
                   "${QT_SRC}/db/SqliteConnection.cpp")
 target_link_libraries(tst_datasync PRIVATE ${SQLITE3_LIBRARY})
 target_include_directories(tst_datasync PRIVATE "${SHIM_DIR}")
+# Execute SQL Script: files run on real SQLite databases
+openyog_unit_test(tst_scriptrun "${QT_SRC}/ScriptRun.cpp" "${QT_SRC}/SqlSplit.cpp"
+                  "${QT_SRC}/PrivateFiles.cpp" "${QT_SRC}/db/SqliteConnection.cpp")
+target_link_libraries(tst_scriptrun PRIVATE ${SQLITE3_LIBRARY})
+target_include_directories(tst_scriptrun PRIVATE "${SHIM_DIR}")
 
 # ConnectionStore against an in-memory keychain: FakeSecretStore.cpp takes
 # qt/SecretStore.cpp's place, so the keychain, INI-fallback and migration

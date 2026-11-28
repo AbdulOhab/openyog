@@ -89,6 +89,8 @@ public:
      * this, not currentDatabase(), so the combo shows the right thing
      * for Postgres when there's more than one schema. */
     QString defaultDb() const;
+    /* the database of the Object Browser's selected item, else empty */
+    QString browserDatabase() const;
     /* has the user actually picked a schema for this tab yet (via the
      * toolbar combo), as opposed to defaultDb() just falling back to
      * "public" because m_currentSchema is still empty? Always true for

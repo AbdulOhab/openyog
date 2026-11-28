@@ -61,15 +61,7 @@ void MainWindow::buildToolsMenu()
     connect(toolsDump, &QAction::triggered, this, [this] { dumpDatabase(); });
     QAction *runScript = m_shared.runScript =
         tools->addAction(QStringLiteral("Execute &SQL Script…\tCtrl+Shift+Q"));
-    connect(runScript, &QAction::triggered, this, [this] {
-        if(auto *t = currentTab()) {
-            const QString f =
-                QFileDialog::getOpenFileName(this, QStringLiteral("Execute SQL script"), QString(),
-                                             QStringLiteral("SQL (*.sql);;All (*)"));
-            if(!f.isEmpty())
-                t->openSqlFile(f); /* loads, so the user sees what runs */
-        }
-    });
+    connect(runScript, &QAction::triggered, this, [this] { executeSqlScript(); });
     tools->addSeparator();
     QMenu *flushMenu = tools->addMenu(QStringLiteral("&Flush…\tCtrl+Alt+F"));
     /* upstream's Flush is a single command (ID_TOOLS_FLUSH) that pops its own

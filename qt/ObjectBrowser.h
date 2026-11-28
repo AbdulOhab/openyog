@@ -74,6 +74,11 @@ public:
 
     /* [db, table] of the currently selected table item, else empty */
     QStringList currentTableInfo() const;
+    /* the database the selected item sits in (the database node, or a
+     * folder, table or object under it), else empty: upstream's
+     * GetCurrentSelDB(), what Execute SQL Script falls back to when the
+     * connection itself names no database */
+    QString currentDatabase() const;
 
     void collapseTree(); /* Edit ▸ Collapse All in Object Browser */
     /* PostgreSQL multi-database tree, headless-test hook: expand the

@@ -7,6 +7,7 @@
 #include "ObjectBrowser.h"
 #include "DataSync.h"
 #include "DataSyncDialog.h"
+#include "ExecuteScriptDialog.h"
 #include "ExternalDataDialog.h"
 #include "QueryBuilder.h"
 #include "MongoJson.h"
@@ -557,6 +558,40 @@ QStringList MainWindow::selftestMongoTab()
     tab->run();
     tab->waitForIdle();
     seed->dropDatabase(db, nullptr);
+    return out;
+}
+
+QStringList MainWindow::selftestExecScript(const QString &spec)
+{
+    std::unique_ptr<ExecuteScriptDialog> dialog(makeExecuteScriptDialog());
+    if(!dialog)
+        return {QStringLiteral("execscript: not connected")};
+    /* FILE[:abort][:stop=MS][:shot=PNG]: Stop pressed after MS milliseconds;
+     * the dialog as it ends, saved as PNG */
+    QString file = spec;
+    QString shot;
+    if(const qsizetype at = file.indexOf(QStringLiteral(":shot=")); at >= 0) {
+        shot = file.mid(at + 6);
+        file.truncate(at);
+    }
+    if(const qsizetype at = file.indexOf(QStringLiteral(":stop=")); at >= 0) {
+        dialog->stopAfterForTest(file.mid(at + 6).toInt());
+        file.truncate(at);
+    }
+    const bool abort = file.endsWith(QStringLiteral(":abort"));
+    if(abort)
+        file.chop(int(QStringLiteral(":abort").size()));
+    dialog->setFileForTest(file);
+    dialog->setAbortOnErrorForTest(abort);
+    dialog->show();
+    QStringList out;
+    for(const QString &line : dialog->runForTest())
+        for(const QString &part : line.split(QLatin1Char('\n')))
+            out << QStringLiteral("execscript: ") + part;
+    if(!shot.isEmpty()) {
+        QApplication::processEvents(); /* the layout grows for the result's second line */
+        dialog->grab().save(shot);
+    }
     return out;
 }
 

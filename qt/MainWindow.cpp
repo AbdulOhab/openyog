@@ -4,6 +4,7 @@
  * in MainWindowSelftest.cpp. */
 #include "MainWindow.h"
 #include "DataSyncDialog.h"
+#include "ExecuteScriptDialog.h"
 #include "ExternalDataDialog.h"
 #include "SchemaSyncDialog.h"
 #include "ConnectionDialog.h"
@@ -655,6 +656,47 @@ void MainWindow::openImportExternalData()
         QMessageBox::information(this, QStringLiteral("Import External Data"),
                                  QStringLiteral("Open a connection first: the rows go into one "
                                                 "of its tables."));
+        return;
+    }
+    dialog->setAttribute(Qt::WA_DeleteOnClose);
+    dialog->show();
+}
+
+ExecuteScriptDialog *MainWindow::makeExecuteScriptDialog()
+{
+    ConnectionTab *tab = currentTab();
+    if(!tab || !tab->isConnected())
+        return nullptr;
+    /* the run's own connection lands in the database being browsed: on
+     * MySQL that's the connection's database, on PostgreSQL a schema of the
+     * connected database, on SQLite the file itself */
+    QString db = tab->defaultDb();
+    /* a MySQL connection saved with no database: upstream takes the one
+     * selected in the Object Browser */
+    if(db.isEmpty() && tab->driverType() == SqlDriverType::Mysql)
+        db = tab->browserDatabase();
+    ConnectionParams params = tab->params();
+    QString setupSql;
+    if(tab->driverType() == SqlDriverType::Mysql)
+        params.database = db;
+    else if(tab->driverType() == SqlDriverType::Postgres && tab->hasExplicitSchema())
+        if(IDbConnection *c = tab->connectionFor({}, nullptr))
+            setupSql = QStringLiteral("SET search_path TO %1").arg(c->quoteIdent(db));
+    auto *dialog = new ExecuteScriptDialog(params, db, setupSql, this);
+    QPointer<ConnectionTab> guard(tab);
+    connect(dialog, &ExecuteScriptDialog::runFinished, this, [guard] {
+        if(guard)
+            guard->refreshBrowser();
+    });
+    return dialog;
+}
+
+void MainWindow::executeSqlScript()
+{
+    ExecuteScriptDialog *dialog = makeExecuteScriptDialog();
+    if(!dialog) {
+        QMessageBox::information(this, QStringLiteral("Execute SQL Script"),
+                                 QStringLiteral("Open a connection first: the script runs on it."));
         return;
     }
     dialog->setAttribute(Qt::WA_DeleteOnClose);

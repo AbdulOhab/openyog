@@ -609,6 +609,21 @@ void ObjectBrowser::reapplyFilter()
         applyFilter(m_filter->text());
 }
 
+QString ObjectBrowser::currentDatabase() const
+{
+    for(QTreeWidgetItem *item = m_tree->currentItem(); item; item = item->parent()) {
+        const int kind = item->data(0, Qt::UserRole).toInt();
+        if(kind != KDatabase && kind != KFolder && kind != KTable)
+            continue; /* an object leaf: its folder holds the name */
+        /* a schema of another PostgreSQL database isn't this connection's */
+        const QString physDb = item->data(0, RolePhysDb).toString();
+        if(!physDb.isEmpty() && physDb != m_primaryDatabase)
+            return {};
+        return item->data(0, Qt::UserRole + 1).toString();
+    }
+    return {};
+}
+
 QStringList ObjectBrowser::currentTableInfo() const
 {
     QTreeWidgetItem *item = m_tree->currentItem();

@@ -656,6 +656,11 @@ QString ConnectionTab::driverDisplayLabel() const
     return driverDisplayName(m_params.driverType);
 }
 
+QString ConnectionTab::browserDatabase() const
+{
+    return m_browser ? m_browser->currentDatabase() : QString();
+}
+
 QString ConnectionTab::defaultDb() const
 {
     if(m_params.driverType == SqlDriverType::Postgres)

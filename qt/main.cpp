@@ -18,6 +18,8 @@
  *   openyog --mongotest=host:port:user:pw              MongoDB client and notation self-check
  *   openyog --autoconnect…=… --importexternal=csv:FILE:TABLE|xlsx:FILE:SHEET:TABLE|db:DB.T:TABLE
  *           drive Import External Data into a new table (repeatable), print it, drop it
+ *   openyog --autoconnect…=… --execscript=FILE[:abort]
+ *           run FILE through Execute SQL Script on the connection, print its outcome
  *   openyog --autoconnectmongo=h:p:u:pw:authdb --mongotab --screenshot=FILE.png
  *           drive a MongoDB tab on a scratch database
  *   openyog --autoconnectfile=FILE.sqlite [--opentable=db:t] [--editcell=r:c:v]
@@ -135,6 +137,7 @@ int main(int argc, char *argv[])
     QString connName;            /* --connname=NAME: the --autoconnect…= connection's name */
     bool printResults = false;   /* --printresults selftest: Messages and result tabs, at the end */
     QString dataSyncSpec;        /* --datasync=SOURCE:TARGET[:apply] selftest */
+    QString execScriptSpec;      /* --execscript=FILE[:abort] selftest */
     QString schemaSyncSpec;      /* --schemasync=SOURCE:TARGET[:apply][:shot=F] selftest */
     QString queryBuilderSpec;    /* --querybuilder=table:col,col+table:col selftest: add
                                   * them to a Query Builder, print and run its SQL;
@@ -381,6 +384,8 @@ int main(int argc, char *argv[])
             printResults = true;
         if(a.startsWith(QStringLiteral("--datasync=")))
             dataSyncSpec = a.mid(QStringLiteral("--datasync=").size());
+        if(a.startsWith(QStringLiteral("--execscript=")))
+            execScriptSpec = a.mid(QStringLiteral("--execscript=").size());
         if(a.startsWith(QStringLiteral("--schemasync=")))
             schemaSyncSpec = a.mid(QStringLiteral("--schemasync=").size());
         if(a.startsWith(QStringLiteral("--querybuilder=")))
@@ -966,6 +971,9 @@ int main(int argc, char *argv[])
                             QTextStream(stdout) << line << '\n';
                     if(!dataSyncSpec.isEmpty())
                         for(const QString &line : w->selftestDataSync(dataSyncSpec))
+                            QTextStream(stdout) << line << '\n';
+                    if(!execScriptSpec.isEmpty())
+                        for(const QString &line : w->selftestExecScript(execScriptSpec))
                             QTextStream(stdout) << line << '\n';
                     if(!schemaSyncSpec.isEmpty())
                         for(const QString &line : w->selftestSchemaSync(schemaSyncSpec))

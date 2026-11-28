@@ -166,6 +166,8 @@ add_executable(openyog
     qt/MongoTab.h          qt/MongoTab.cpp
     qt/ExternalData.h      qt/ExternalData.cpp
     qt/ExternalDataDialog.h qt/ExternalDataDialog.cpp
+    qt/ScriptRun.h         qt/ScriptRun.cpp
+    qt/ExecuteScriptDialog.h qt/ExecuteScriptDialog.cpp
 )
 # QScintilla (the query editor): system package, same pattern as the
 # client libraries above — on Arch, `sudo pacman -S qscintilla-qt6`

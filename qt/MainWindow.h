@@ -15,6 +15,7 @@ class QToolBar;
 class QLabel;
 class QTabWidget;
 class ConnectionTab;
+class ExecuteScriptDialog;
 class ExternalDataDialog;
 
 class MainWindow : public QMainWindow
@@ -75,6 +76,14 @@ public:
     void openImportExternalData();
     /* the wizard into the current tab (nullptr when none is connected) */
     ExternalDataDialog *makeImportDialog();
+    /* Database ▸ Import / Tools ▸ Execute SQL Script: a file run on the
+     * current tab without loading it into the editor */
+    void executeSqlScript();
+    /* that dialog for the current tab (nullptr when none is connected) */
+    ExecuteScriptDialog *makeExecuteScriptDialog();
+    /* --execscript=FILE[:abort] selftest: run FILE through the dialog on the
+     * current tab and print what it reports */
+    QStringList selftestExecScript(const QString &spec);
     /* --datasync=SRC:TGT[:apply][:shot=F] selftest: compare the rows of two databases
      * of the current connection; apply: run the whole script, deletes
      * included, then compare again */
