@@ -22,8 +22,10 @@ struct Options
     bool addDropTable = true;
     bool structure = true;
     bool data = true;
-    bool routines = false; /* forEachStatement: also views/procs/funcs/
-                            * triggers/events (DEFINER stripped) */
+    /* also views/procs/funcs/triggers/events (DEFINER stripped): a backup
+     * holds the whole database by default, as upstream's object tree starts
+     * with every kind ticked */
+    bool routines = true;
     int rowsPerInsert = 100;
     /* session 113 — upstream's SQL-dump dialog options (SQLyog.rc
      * IDC_CHK_*): all default to upstream's own defaults */
@@ -41,6 +43,15 @@ struct Options
  * Returns true on success; on failure returns false and sets *error. */
 bool write(IDbConnection *conn, const QString &db, const QStringList &tables, const Options &opt,
            QIODevice *out, QString *error);
+
+/* Only the database's procedures/functions, views, triggers and events, in
+ * that order (a view can call a function), each with its DROP … IF EXISTS
+ * when opt.addDropTable: what write() appends with opt.routines, and the
+ * dump dialog's own file in file-per-object mode. MySQL bodies go between
+ * DELIMITER $$ lines, as upstream's dump writes them; PostgreSQL's are
+ * dollar-quoted already and SQLite's sqlite3 reads a trigger whole. */
+bool writeObjects(IDbConnection *conn, const QString &db, const Options &opt, QIODevice *out,
+                  QString *error);
 
 /* The database as one statement at a time (no trailing ';', no comments):
  * base tables (CREATE from SHOW CREATE TABLE, so constraints/FKs survive) +

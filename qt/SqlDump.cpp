@@ -253,6 +253,9 @@ bool SqlDump::write(IDbConnection *conn, const QString &db, const QStringList &t
             put(QString());
     }
 
+    if(opt.routines && !writeObjects(conn, db, opt, out, error))
+        return false;
+
     if(opt.fkChecksOff) {
         const QString fkOn = conn->sqlFkChecks(true);
         if(!fkOn.isEmpty())
@@ -263,6 +266,62 @@ bool SqlDump::write(IDbConnection *conn, const QString &db, const QStringList &t
     if(opt.lockTablesForRead && isMy &&
        !conn->query(QStringLiteral("UNLOCK TABLES"), nullptr, error))
         return false;
+    return true;
+}
+
+bool SqlDump::writeObjects(IDbConnection *conn, const QString &db, const Options &opt,
+                           QIODevice *out, QString *)
+{
+    const bool isMy = conn->driverType() == SqlDriverType::Mysql;
+    const auto put = [&](const QString &line) {
+        out->write(line.toUtf8());
+        out->write("\n");
+    };
+    /* DEFINER and the source database's qualifier stripped, as for a copy:
+     * the restore lands wherever it is run */
+    static const QRegularExpression kDefiner(QStringLiteral("DEFINER=`[^`]*`@`[^`]*` "));
+    /* one object; an empty DDL (a kind the server lacks) is left out */
+    const auto object = [&](const QString &label, const QString &kind, const QString &name,
+                            const QString &drop, bool compound) {
+        QString err;
+        QString ddl = conn->showCreate(kind, db, name, &err);
+        if(ddl.isEmpty())
+            return;
+        ddl.remove(kDefiner).replace(QStringLiteral("`%1`.").arg(db), QString());
+        put(QStringLiteral("/* %1 structure for %2 */").arg(label, conn->quoteIdent(name)));
+        const QString end = isMy && compound ? QStringLiteral("$$") : QStringLiteral(";");
+        if(isMy && compound)
+            put(QStringLiteral("DELIMITER $$"));
+        if(opt.addDropTable && !drop.isEmpty())
+            put(drop + end);
+        put(ddl + end);
+        if(isMy && compound)
+            put(QStringLiteral("DELIMITER ;"));
+        put(QString());
+    };
+
+    for(const QStringList &row : conn->listRoutines(db).rows) {
+        const QString kw = row.value(1) == QStringLiteral("PROCEDURE") ? QStringLiteral("PROCEDURE")
+                                                                       : QStringLiteral("FUNCTION");
+        object(kw.left(1) + kw.mid(1).toLower(), kw, row.value(0),
+               isMy ? QStringLiteral("DROP %1 IF EXISTS %2").arg(kw, conn->quoteIdent(row.value(0)))
+                    : QString(),
+               true);
+    }
+    for(const QString &v : conn->listTables(db, QStringLiteral("VIEW")))
+        object(QStringLiteral("View"), QStringLiteral("VIEW"), v,
+               QStringLiteral("DROP VIEW IF EXISTS %1").arg(conn->quoteIdent(v)), false);
+    /* a PostgreSQL trigger's DROP needs its table: a restore goes into an
+     * empty database anyway */
+    for(const QString &t : conn->listTriggers(db))
+        object(QStringLiteral("Trigger"), QStringLiteral("TRIGGER"), t,
+               conn->driverType() == SqlDriverType::Postgres
+                   ? QString()
+                   : QStringLiteral("DROP TRIGGER IF EXISTS %1").arg(conn->quoteIdent(t)),
+               true);
+    for(const QString &e : conn->listEvents(db))
+        object(QStringLiteral("Event"), QStringLiteral("EVENT"), e,
+               QStringLiteral("DROP EVENT IF EXISTS %1").arg(conn->quoteIdent(e)), true);
     return true;
 }
 

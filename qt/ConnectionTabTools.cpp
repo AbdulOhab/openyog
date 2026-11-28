@@ -576,13 +576,23 @@ void ConnectionTab::runDumpDialog(const QString &db, const QStringList &preselec
             tables = m_conn->listTables(db, QStringLiteral("BASE TABLE"));
         QDir().mkpath(path);
         const QString stamp = dlg.timestampPrefix();
+        /* the tables' files hold their tables; the routines get one of their own */
+        SqlDump::Options tableOpt = dlg.options();
+        tableOpt.routines = false;
         int n = 0;
         ok = true;
         for(const QString &t : std::as_const(tables)) {
             const QString file = QDir(path).filePath(stamp + t + QStringLiteral(".sql"));
-            if(!(ok = dumpDatabaseToFile(db, file, {t}, dlg.options(), &err)))
+            if(!(ok = dumpDatabaseToFile(db, file, {t}, tableOpt, &err)))
                 break;
             ++n;
+        }
+        if(ok && dlg.options().routines) {
+            QFile f(QDir(path).filePath(stamp + QStringLiteral("routines.sql")));
+            ok = f.open(QIODevice::WriteOnly | QIODevice::Text) &&
+                 SqlDump::writeObjects(m_conn, db, dlg.options(), &f, &err);
+            if(!ok && err.isEmpty())
+                err = QStringLiteral("cannot write %1").arg(f.fileName());
         }
         done = QStringLiteral("Dumped %1 table(s) of `%2` \u2192 %3").arg(n).arg(db, path);
     } else {

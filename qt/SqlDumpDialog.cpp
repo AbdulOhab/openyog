@@ -56,6 +56,8 @@ SqlDumpDialog::SqlDumpDialog(IDbConnection *conn, const QString &db, const QStri
     m_drops->setChecked(true);
     m_routines = new QCheckBox(
         QStringLiteral("Include &routines (views/procedures/functions/triggers/events)"), opts);
+    /* a database's backup holds all of it; Backup Table(s) is about the tables */
+    m_routines->setChecked(preselect.isEmpty());
     m_fkOff = new QCheckBox(QStringLiteral("Set FO&REIGN_KEY_CHECKS=0"), opts);
     m_fkOff->setChecked(true);
     m_singleTx = new QCheckBox(QStringLiteral("&Single transaction (consistent read view)"), opts);
