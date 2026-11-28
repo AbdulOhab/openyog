@@ -4,7 +4,26 @@
 #include <QRegularExpression>
 #include <QSet>
 
-PostgresConnection::PostgresConnection(PGconn *conn) : m_conn(conn) {}
+#include <utility>
+
+PostgresConnection::PostgresConnection(PGconn *conn) : m_conn(conn)
+{
+    if(m_conn)
+        PQsetNoticeReceiver(m_conn, &PostgresConnection::onNotice, this);
+}
+
+void PostgresConnection::onNotice(void *self, const PGresult *res)
+{
+    auto *c = static_cast<PostgresConnection *>(self);
+    c->m_notices << QString::fromUtf8(PQresultErrorMessage(res)).trimmed();
+    if(c->m_notices.size() > kNoticeCap)
+        c->m_notices.removeFirst();
+}
+
+QStringList PostgresConnection::takeNotices()
+{
+    return std::exchange(m_notices, {});
+}
 
 PostgresConnection::~PostgresConnection()
 {

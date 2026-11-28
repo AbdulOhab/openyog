@@ -249,6 +249,7 @@ QVector<QueryResult> runOnConnection(const ConnectionParams &p, const QStringLis
         DbResultSet rs;
         QString message;
         r.ok = c->queryLimited(stmt, maxRows, &rs, &message);
+        r.notices = c->takeNotices();
         if(r.ok) {
             r.headers = rs.headers;
             r.rows = rs.rows;
@@ -1560,15 +1561,26 @@ void ConnectionTab::applyResults(const QVector<QueryResult> &results, const QStr
         total += r.secs;
         m_totalSecs += r.secs;
 
+        /* a statement's notices under its own line, as psql shows them */
+        const auto notices = [&r] {
+            QString out;
+            for(const QString &n : r.notices)
+                out += QStringLiteral("    %1\n").arg(n);
+            return out;
+        };
         if(!r.ok) {
             summary += QStringLiteral("✗ [%1] %2 (%3 sec)\n")
                            .arg(i + 1)
                            .arg(r.message)
-                           .arg(r.secs, 0, 'f', 2);
+                           .arg(r.secs, 0, 'f', 2) +
+                       notices();
             continue;
         }
-        summary +=
-            QStringLiteral("✓ [%1] %2 (%3 sec)\n").arg(i + 1).arg(r.message).arg(r.secs, 0, 'f', 2);
+        summary += QStringLiteral("✓ [%1] %2 (%3 sec)\n")
+                       .arg(i + 1)
+                       .arg(r.message)
+                       .arg(r.secs, 0, 'f', 2) +
+                   notices();
 
         if(!r.headers.isEmpty()) {
             ++grids;

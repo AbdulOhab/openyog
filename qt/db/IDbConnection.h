@@ -69,6 +69,14 @@ public:
         return true;
     }
 
+    /* the server's notices since the last call (PostgreSQL's RAISE NOTICE,
+     * "… does not exist, skipping"), oldest first, then forgotten; empty on
+     * servers that send none */
+    virtual QStringList takeNotices()
+    {
+        return {};
+    }
+
     /* Execute SQL Script's statement as the file's own bytes (a dump's binary
      * values aren't UTF-8), its result read through and dropped. This
      * default sends text only: bytes that aren't UTF-8 fail the statement,

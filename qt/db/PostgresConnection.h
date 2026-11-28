@@ -79,6 +79,7 @@ public:
     QString sqlInsertDefaults(const QString &db, const QString &table) override;
     QString sqlTruncateTable(const QString &db, const QString &table) override;
     bool supportsLimitOnUpdateDelete() override;
+    QStringList takeNotices() override;
 
 private:
     /* runs `sql`, buffers rows into `out` (may be null for DDL/DML); tracks
@@ -94,6 +95,12 @@ private:
     /* '"schema"."table"'::regclass, for catalog queries keyed by the table */
     QString regclassLiteral(const QString &schema, const QString &table);
 
+    /* libpq's notice receiver (it printed them to stderr before): kept for
+     * takeNotices(), the latest kNoticeCap only */
+    static void onNotice(void *self, const PGresult *res);
+    static constexpr qsizetype kNoticeCap = 1000;
+
     PGconn *m_conn;
     qint64 m_lastAffected = 0;
+    QStringList m_notices;
 };

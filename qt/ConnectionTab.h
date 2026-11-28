@@ -50,6 +50,7 @@ struct QueryResult
     QStringList headers;
     QVector<QStringList> rows;
     qint64 totalRows = -1; /* rows the result had, when only some were kept */
+    QStringList notices;   /* the server's notices while it ran (PostgreSQL) */
 };
 
 class ConnectionTab : public QWidget
