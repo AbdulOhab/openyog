@@ -393,6 +393,8 @@ void ObjectBrowser::populateContextMenu(QMenu &menu, QTreeWidgetItem *item)
                        [this, db, table] { emit renameTableRequested(db, table); });
         menu.addAction(QStringLiteral("D&uplicate Table…"), this,
                        [this, db, table] { emit copyTableRequested(db, table); });
+        menu.addAction(QStringLiteral("Copy Table(s) To Different &Host/Database…"), this,
+                       [this, db, table] { emit copyTableToHostRequested(db, table); });
         menu.addAction(QStringLiteral("&Import CSV…"), this,
                        [this, db, table] { emit importCsvRequested(db, table); });
         menu.addAction(QStringLiteral("Import &XML…"), this,

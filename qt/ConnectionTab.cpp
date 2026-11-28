@@ -575,6 +575,8 @@ ConnectionTab::ConnectionTab(const ConnectionParams &params, QWidget *parent)
     connect(m_browser, &ObjectBrowser::renameTableRequested, this,
             &ConnectionTab::promptRenameTable);
     connect(m_browser, &ObjectBrowser::copyTableRequested, this, &ConnectionTab::promptCopyTable);
+    connect(m_browser, &ObjectBrowser::copyTableToHostRequested, this,
+            &ConnectionTab::promptCopyTableToHost);
     connect(m_browser, &ObjectBrowser::manageIndexesRequested, this,
             &ConnectionTab::promptManageIndexes);
     connect(m_browser, &ObjectBrowser::manageForeignKeysRequested, this,

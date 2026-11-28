@@ -5,6 +5,7 @@
  * core (editors, query execution, results, object browser). */
 #include "ConnectionTab.h"
 
+#include "ConnectionStore.h"
 #include "SqlDump.h"
 #include "db/IDbDriver.h"
 #include "db/IDbConnection.h"
@@ -18,6 +19,11 @@
 #include <QDialog>
 #include <QDialogButtonBox>
 #include <QFormLayout>
+#include <QGroupBox>
+#include <QLabel>
+#include <QListWidget>
+#include <QProgressDialog>
+#include <QRadioButton>
 #include <QRegularExpression>
 #include <QLineEdit>
 #include <QMessageBox>
@@ -25,6 +31,7 @@
 #include <QSpinBox>
 #include <QFile>
 #include <QVBoxLayout>
+#include <memory>
 #include <utility>
 
 void ConnectionTab::promptCopyTable(const QString &database, const QString &table)
@@ -360,8 +367,8 @@ void ConnectionTab::promptCopyTableToHost(const QString &database, const QString
 {
     if(!m_conn || table.isEmpty())
         return;
-    /* the target here is always a fresh MySQL connection (see the dialog's
-     * own label below) and the structure statement below is whatever
+    /* the target here is always a fresh MySQL connection (the dialog
+     * offers only MySQL/MariaDB ones) and the structure statement is whatever
      * m_conn->showCreate() hands back — the *source's own* dialect. That's
      * fine when the source is MySQL too, but a Postgres/SQLite CREATE
      * TABLE (double-quoted identifiers, SERIAL/TEXT type differences, no
@@ -388,83 +395,207 @@ void ConnectionTab::promptCopyTableToHost(const QString &database, const QString
     }
     const QString srcDb = database.isEmpty() ? defaultDb() : database;
 
+    /* laid out after upstream's IDD_COPYDATABASE: the source's tables to
+     * tick on the left, the target connection and database on the right */
     QDialog dlg(this);
-    dlg.setWindowTitle(QStringLiteral("Copy Table `%1` To Different Host/Database").arg(table));
-    /* driver is guaranteed MySQL past the guard above, so this can just
-     * prefill from the source tab's own connection */
-    auto *tHost = new QLineEdit(m_params.host, &dlg);
-    auto *tPort = new QSpinBox(&dlg);
-    tPort->setRange(1, 65535);
-    tPort->setValue(m_params.port);
-    tPort->setLocale(QLocale::c());
-    auto *tUser = new QLineEdit(m_params.user, &dlg);
-    auto *tPass = new QLineEdit(m_params.password, &dlg);
-    tPass->setEchoMode(QLineEdit::Password);
-    auto *tDb = new QLineEdit(srcDb, &dlg);
-    auto *wantData = new QCheckBox(QStringLiteral("Copy table data"), &dlg);
-    wantData->setChecked(true);
+    dlg.setWindowTitle(QStringLiteral("Copy Table(s) To Different Host/Database"));
+    dlg.resize(620, 440);
+
+    auto *tableList = new QListWidget(&dlg);
+    for(const QString &t : m_conn->listTables(srcDb, QStringLiteral("BASE TABLE"))) {
+        auto *item = new QListWidgetItem(t, tableList);
+        item->setFlags(item->flags() | Qt::ItemIsUserCheckable);
+        item->setCheckState(t == table ? Qt::Checked : Qt::Unchecked);
+        if(t == table)
+            tableList->scrollToItem(item);
+    }
+    auto *selectAll = new QCheckBox(QStringLiteral("Select &all"), &dlg);
+    connect(selectAll, &QCheckBox::toggled, &dlg, [tableList](bool on) {
+        for(int i = 0; i < tableList->count(); ++i)
+            tableList->item(i)->setCheckState(on ? Qt::Checked : Qt::Unchecked);
+    });
+    auto *source = new QGroupBox(QStringLiteral("Source: %1 - %2").arg(m_params.name, srcDb), &dlg);
+    auto *sourceLay = new QVBoxLayout(source);
+    sourceLay->addWidget(new QLabel(QStringLiteral("&Tables"), &dlg));
+    sourceLay->addWidget(tableList, 1);
+    sourceLay->addWidget(selectAll);
+    qobject_cast<QLabel *>(sourceLay->itemAt(0)->widget())->setBuddy(tableList);
+
+    /* this connection first, then every saved MySQL/MariaDB one: another
+     * host is reached through its saved connection, as upstream reaches it
+     * through an open one */
+    QList<ConnectionParams> targets{m_params};
+    auto *targetConn = new QComboBox(&dlg);
+    targetConn->addItem(QStringLiteral("%1 (this connection)").arg(m_params.name));
+    for(const QString &n : ConnectionStore::storedNames()) {
+        ConnectionParams p;
+        if(n == m_params.name || !ConnectionStore::load(n, &p) ||
+           p.driverType != SqlDriverType::Mysql)
+            continue;
+        targets << p;
+        targetConn->addItem(n);
+    }
+    auto *targetDb = new QComboBox(&dlg);
+    targetDb->setEditable(true);
+    auto *targetNote = new QLabel(&dlg);
+    targetNote->setWordWrap(true);
+    const auto fillDatabases = [this, &targets, targetConn, targetDb, targetNote, srcDb] {
+        const int i = targetConn->currentIndex();
+        QStringList dbs = m_databases;
+        targetNote->setText(QStringLiteral(
+            "To copy to another host, save its connection in the Connection Manager first: "
+            "this list holds every saved MySQL/MariaDB connection."));
+        if(i > 0) {
+            QApplication::setOverrideCursor(Qt::WaitCursor);
+            QString err;
+            std::unique_ptr<IDbConnection> c(
+                dbDriverFor(SqlDriverType::Mysql)->connect(targets.at(i), &err));
+            QApplication::restoreOverrideCursor();
+            dbs = c ? c->listDatabases() : QStringList{};
+            if(!c)
+                targetNote->setText(QStringLiteral("Could not connect: %1").arg(err));
+        }
+        const QString keep = targetDb->currentText().isEmpty() ? srcDb : targetDb->currentText();
+        targetDb->clear();
+        targetDb->addItems(dbs);
+        targetDb->setCurrentText(keep);
+    };
+    connect(targetConn, &QComboBox::currentIndexChanged, &dlg, fillDatabases);
+    if(targetConn->count() > 1)
+        targetConn->setCurrentIndex(1); /* fills the databases itself */
+    else
+        fillDatabases();
+
+    auto *structureData = new QRadioButton(QStringLiteral("S&tructure and data"), &dlg);
+    auto *structureOnly = new QRadioButton(QStringLiteral("Str&ucture only"), &dlg);
+    structureData->setChecked(true);
+    auto *dropFirst = new QCheckBox(QStringLiteral("&Drop if exists in target"), &dlg);
+
+    auto *target = new QGroupBox(QStringLiteral("Target"), &dlg);
     auto *form = new QFormLayout;
-    form->addRow(QStringLiteral("Target host"), tHost);
-    form->addRow(QStringLiteral("Target port"), tPort);
-    form->addRow(QStringLiteral("Target user"), tUser);
-    form->addRow(QStringLiteral("Target password"), tPass);
-    form->addRow(QStringLiteral("Target database"), tDb);
-    form->addRow(QString(), wantData);
+    form->addRow(QStringLiteral("&Connection"), targetConn);
+    form->addRow(QStringLiteral("Data&base"), targetDb);
+    auto *targetLay = new QVBoxLayout(target);
+    targetLay->addLayout(form);
+    targetLay->addWidget(targetNote);
+    targetLay->addSpacing(8);
+    targetLay->addWidget(structureData);
+    targetLay->addWidget(structureOnly);
+    targetLay->addSpacing(8);
+    targetLay->addWidget(dropFirst);
+    targetLay->addStretch(1);
+
     auto *buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, &dlg);
-    buttons->button(QDialogButtonBox::Ok)->setText(QStringLiteral("Copy"));
-    connect(buttons, &QDialogButtonBox::accepted, &dlg, &QDialog::accept);
+    buttons->button(QDialogButtonBox::Ok)->setText(QStringLiteral("&Copy"));
     connect(buttons, &QDialogButtonBox::rejected, &dlg, &QDialog::reject);
+    connect(buttons, &QDialogButtonBox::accepted, &dlg, [&] {
+        const ConnectionParams &t = targets.at(targetConn->currentIndex());
+        const QString db = targetDb->currentText().trimmed();
+        bool any = false;
+        for(int i = 0; i < tableList->count(); ++i)
+            any = any || tableList->item(i)->checkState() == Qt::Checked;
+        QString why;
+        if(!any)
+            why = QStringLiteral("Tick the tables to copy.");
+        else if(db.isEmpty())
+            why = QStringLiteral("Name the target database.");
+        else if(db == srcDb && t.host.compare(m_params.host, Qt::CaseInsensitive) == 0 &&
+                t.port == m_params.port && t.useSsh == m_params.useSsh &&
+                t.sshHost == m_params.sshHost)
+            why = QStringLiteral("The target is the source database itself. Pick another "
+                                 "database or connection.");
+        if(why.isEmpty())
+            dlg.accept();
+        else
+            QMessageBox::information(&dlg, dlg.windowTitle(), why);
+    });
+
+    auto *panes = new QHBoxLayout;
+    panes->addWidget(source, 1);
+    panes->addWidget(target, 1);
     auto *lay = new QVBoxLayout(&dlg);
-    lay->addLayout(form);
-    lay->addWidget(new QLabel(
-        QStringLiteral("The table keeps its name on the target — copy, then rename there "
-                       "if you need a different one. The target is always MySQL (there's "
-                       "no \"host\" to speak of for a SQLite file)."),
-        &dlg));
+    lay->addLayout(panes, 1);
     lay->addWidget(buttons);
     if(dlg.exec() != QDialog::Accepted)
         return;
 
-    const QString tgtDb = tDb->text().trimmed();
-    if(tgtDb.isEmpty())
-        return;
+    QStringList tables;
+    for(int i = 0; i < tableList->count(); ++i)
+        if(tableList->item(i)->checkState() == Qt::Checked)
+            tables << tableList->item(i)->text();
+    const int ti = targetConn->currentIndex();
+    const QString tgtDb = targetDb->currentText().trimmed();
 
-    QApplication::setOverrideCursor(Qt::WaitCursor);
-    ConnectionParams tp;
-    tp.driverType = SqlDriverType::Mysql;
-    tp.host = tHost->text().trimmed();
-    tp.port = tPort->value();
-    tp.user = tUser->text().trimmed();
-    tp.password = tPass->text();
+    QProgressDialog progress(QStringLiteral("Copying tables…"), QStringLiteral("&Stop"), 0,
+                             int(tables.size()), this);
+    progress.setWindowTitle(dlg.windowTitle());
+    progress.setWindowModality(Qt::WindowModal);
+    progress.setMinimumDuration(300);
+    QStringList log;
+    const int copied =
+        copyTablesTo(srcDb, tables, targets.at(ti), tgtDb, structureData->isChecked(),
+                     dropFirst->isChecked(), &log, [&progress](int i, const QString &t) {
+                         progress.setValue(i);
+                         progress.setLabelText(QStringLiteral("Copying `%1`…").arg(t));
+                         return !progress.wasCanceled();
+                     });
+    progress.setValue(int(tables.size()));
+    log << QStringLiteral("Copied %1 of %2 table(s) to %3, database `%4`.")
+               .arg(copied)
+               .arg(tables.size())
+               .arg(ti == 0 ? m_params.name : targetConn->itemText(ti), tgtDb);
+    m_messages->setPlainText(log.join('\n'));
+    m_resultTabs->setCurrentWidget(m_messages);
+}
+
+int ConnectionTab::copyTablesTo(const QString &srcDb, const QStringList &tables,
+                                const ConnectionParams &target, const QString &tgtDb, bool withData,
+                                bool dropFirst, QStringList *log,
+                                const std::function<bool(int, const QString &)> &progress)
+{
     QString err;
-    IDbConnection *dst = dbDriverFor(SqlDriverType::Mysql)->connect(tp, &err);
-    bool ok = dst != nullptr;
-    if(ok) {
-        const QString tb = QString(tgtDb).replace('`', QStringLiteral("``"));
-        dst->query(QStringLiteral("CREATE DATABASE IF NOT EXISTS `%1`").arg(tb), nullptr, nullptr);
-        dst->query(QStringLiteral("USE `%1`").arg(tb), nullptr, nullptr);
-        SqlDump::Options opt;
-        opt.data = wantData->isChecked();
-        opt.routines = false;
-        ok = SqlDump::forEachStatement(
-            m_conn, srcDb, {table}, opt,
+    std::unique_ptr<IDbConnection> dst(dbDriverFor(target.driverType)->connect(target, &err));
+    if(!dst) {
+        *log << QStringLiteral("Could not connect to the target: %1").arg(err);
+        return 0;
+    }
+    const QString tq = dst->quoteIdent(tgtDb);
+    if(!dst->query(QStringLiteral("CREATE DATABASE IF NOT EXISTS %1").arg(tq), nullptr, &err) ||
+       !dst->query(QStringLiteral("USE %1").arg(tq), nullptr, &err)) {
+        *log << QStringLiteral("Could not use the target database `%1`: %2").arg(tgtDb, err);
+        return 0;
+    }
+    SqlDump::Options opt;
+    opt.data = withData;
+    opt.addDropTable = dropFirst;
+    opt.routines = false;
+    int copied = 0;
+    for(int i = 0; i < tables.size(); ++i) {
+        const QString &t = tables.at(i);
+        if(progress && !progress(i, t)) {
+            *log << QStringLiteral("Stopped before `%1`.").arg(t);
+            break;
+        }
+        /* each table on its own, so one that fails (it exists already,
+         * say) leaves the others to copy */
+        QString why;
+        const bool ok = SqlDump::forEachStatement(
+            m_conn, srcDb, {t}, opt,
             [&](const QString &stmt) {
-                QString stmtErr;
-                if(dst->query(stmt, nullptr, &stmtErr))
+                QString e;
+                if(dst->query(stmt, nullptr, &e))
                     return true;
-                err = QStringLiteral("%1\n  at: %2").arg(stmtErr, stmt.left(120));
+                why = QStringLiteral("%1\n  at: %2").arg(e, stmt.left(120));
                 return false;
             },
-            err.isEmpty() ? &err : nullptr);
-    } else {
-        err = QStringLiteral("target connect failed: %1").arg(err);
+            &why);
+        dst->query(dst->sqlFkChecks(true), nullptr, nullptr);
+        if(ok)
+            ++copied;
+        *log << (ok ? QStringLiteral("Copied `%1`.").arg(t)
+                    : QStringLiteral("`%1` failed: %2").arg(t, why));
     }
-    delete dst;
-    QApplication::restoreOverrideCursor();
-    m_messages->setPlainText(
-        ok ? QStringLiteral("Copied `%1` to %2:%3/`%4`").arg(table, tp.host).arg(tp.port).arg(tgtDb)
-           : QStringLiteral("Copy failed:\n%1").arg(err));
-    m_resultTabs->setCurrentWidget(m_messages);
+    return copied;
 }
 
 bool ConnectionTab::copyDatabaseTo(const QString &srcDb, const QString &tgtDb, bool withData,

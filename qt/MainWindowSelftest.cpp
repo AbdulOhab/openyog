@@ -17,6 +17,7 @@
 #include "SqlSplit.h"
 #include "SessionStore.h"
 #include "db/IDbConnection.h"
+#include "db/IDbDriver.h"
 #include "db/MongoClient.h"
 
 #include <QApplication>
@@ -624,6 +625,50 @@ QStringList MainWindow::selftestExecScript(const QString &spec)
         QApplication::processEvents(); /* the layout grows for the result's second line */
         dialog->grab().save(shot);
     }
+    return out;
+}
+
+QStringList MainWindow::selftestCopyTables(const QString &spec)
+{
+    auto *tab = currentTab();
+    if(!tab || !tab->isConnected())
+        return {QStringLiteral("copytables: not connected")};
+    const QStringList p = spec.split(QLatin1Char(':'));
+    const QString tgtDb = p.value(0);
+    const QStringList tables = p.value(1).split(QLatin1Char(','), Qt::SkipEmptyParts);
+    QStringList log;
+    const int copied = tab->copyTablesTo(tab->defaultDb(), tables, tab->params(), tgtDb,
+                                         !p.contains(QStringLiteral("structure")),
+                                         p.contains(QStringLiteral("drop")), &log);
+    QStringList out;
+    for(const QString &line : std::as_const(log))
+        out << QStringLiteral("copytables: ") + line.section(QLatin1Char('\n'), 0, 0);
+    out << QStringLiteral("copytables: copied %1 of %2").arg(copied).arg(tables.size());
+    QString err;
+    std::unique_ptr<IDbConnection> c(
+        dbDriverFor(tab->params().driverType)->connect(tab->params(), &err));
+    if(!c)
+        return out << QStringLiteral("copytables: connect failed: ") + err;
+    const auto count = [&c](const QString &db, const QString &t) {
+        DbResultSet rs;
+        return c->query(QStringLiteral("SELECT COUNT(*) FROM %1").arg(c->qualify(db, t)), &rs,
+                        nullptr)
+                   ? rs.rows.value(0).value(0)
+                   : QStringLiteral("none");
+    };
+    /* the copy's rows against the source's, which other tests may have
+     * added to */
+    for(const QString &t : tables) {
+        const QString got = count(tgtDb, t), had = count(tab->defaultDb(), t);
+        out << QStringLiteral("copytables: %1.%2 rows=%3")
+                   .arg(tgtDb, t,
+                        got == had && got != QStringLiteral("0")
+                            ? QStringLiteral("as source")
+                            : QStringLiteral("%1, source %2").arg(got, had));
+    }
+    if(p.contains(QStringLiteral("cleanup")))
+        c->query(QStringLiteral("DROP DATABASE IF EXISTS %1").arg(c->quoteIdent(tgtDb)), nullptr,
+                 nullptr);
     return out;
 }
 

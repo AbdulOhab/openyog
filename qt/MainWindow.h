@@ -84,6 +84,11 @@ public:
     /* --execscript=FILE[:abort] selftest: run FILE through the dialog on the
      * current tab and print what it reports */
     QStringList selftestExecScript(const QString &spec);
+    /* --copytables=TARGETDB:t1,t2[:structure][:drop][:cleanup] selftest: Copy
+     * Table(s) To Different Host/Database's copy from the current tab's
+     * database into TARGETDB on the same server, then each table's row count
+     * there; cleanup drops TARGETDB again */
+    QStringList selftestCopyTables(const QString &spec);
     /* --datasync=SRC:TGT[:apply][:shot=F] selftest: compare the rows of two databases
      * of the current connection; apply: run the whole script, deletes
      * included, then compare again */

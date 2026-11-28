@@ -21,6 +21,8 @@
  *           drive Import External Data into a new table (repeatable), print it, drop it
  *   openyog --autoconnect…=… --execscript=FILE[:abort]
  *           run FILE through Execute SQL Script on the connection, print its outcome
+ *   openyog --autoconnect…=… --copytables=DB:t1,t2[:structure][:drop][:cleanup]
+ *           copy tables into DB as Copy Table(s) To Different Host does, print it
  *   openyog --autoconnectmongo=h:p:u:pw:authdb --mongotab --screenshot=FILE.png
  *           drive a MongoDB tab on a scratch database
  *   openyog --autoconnectfile=FILE.sqlite [--opentable=db:t] [--editcell=r:c:v]
@@ -139,6 +141,7 @@ int main(int argc, char *argv[])
     bool printResults = false;   /* --printresults selftest: Messages and result tabs, at the end */
     QString dataSyncSpec;        /* --datasync=SOURCE:TARGET[:apply] selftest */
     QString execScriptSpec;      /* --execscript=FILE[:abort] selftest */
+    QStringList copyTablesSpecs; /* --copytables=DB:t1,t2[:…] selftest (repeatable) */
     QString schemaSyncSpec;      /* --schemasync=SOURCE:TARGET[:apply][:shot=F] selftest */
     QString queryBuilderSpec;    /* --querybuilder=table:col,col+table:col selftest: add
                                   * them to a Query Builder, print and run its SQL;
@@ -395,6 +398,8 @@ int main(int argc, char *argv[])
             dataSyncSpec = a.mid(QStringLiteral("--datasync=").size());
         if(a.startsWith(QStringLiteral("--execscript=")))
             execScriptSpec = a.mid(QStringLiteral("--execscript=").size());
+        if(a.startsWith(QStringLiteral("--copytables=")))
+            copyTablesSpecs << a.mid(QStringLiteral("--copytables=").size());
         if(a.startsWith(QStringLiteral("--schemasync=")))
             schemaSyncSpec = a.mid(QStringLiteral("--schemasync=").size());
         if(a.startsWith(QStringLiteral("--querybuilder=")))
@@ -987,6 +992,9 @@ int main(int argc, char *argv[])
                             QTextStream(stdout) << line << '\n';
                     if(!execScriptSpec.isEmpty())
                         for(const QString &line : w->selftestExecScript(execScriptSpec))
+                            QTextStream(stdout) << line << '\n';
+                    for(const QString &spec : std::as_const(copyTablesSpecs))
+                        for(const QString &line : w->selftestCopyTables(spec))
                             QTextStream(stdout) << line << '\n';
                     if(!schemaSyncSpec.isEmpty())
                         for(const QString &line : w->selftestSchemaSync(schemaSyncSpec))

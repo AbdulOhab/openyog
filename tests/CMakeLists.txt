@@ -290,6 +290,17 @@ if(OPENYOG_TEST_MYSQL)
                      "--screenshot=${CMAKE_CURRENT_BINARY_DIR}/mysql-querybuilder-file.png")
     set_tests_properties(selftest_mysql_querybuilder_file PROPERTIES PASS_REGULAR_EXPRESSION
         "querybuilder left out: column employees\\.retired\n.*WHERE `employees`\\.`name` LIKE 'A%'\n    OR `employees`\\.`salary` IS NULL\nORDER BY `employees`\\.`name`\nquerybuilder rows: 2\nquerybuilder saved and reopened: same sql")
+    # Copy Table(s) To Different Host/Database into another database: two
+    # tables with their rows, a table that is there already refused without
+    # Drop, then dropped and copied as structure only
+    add_test(NAME selftest_mysql_copytables
+             COMMAND openyog "--autoconnect=${OPENYOG_TEST_MYSQL}"
+                     "--copytables=${my_db}_copy:emp_dept,employees"
+                     "--copytables=${my_db}_copy:employees"
+                     "--copytables=${my_db}_copy:employees:structure:drop:cleanup"
+                     "--screenshot=${CMAKE_CURRENT_BINARY_DIR}/mysql-copytables.png")
+    set_tests_properties(selftest_mysql_copytables PROPERTIES PASS_REGULAR_EXPRESSION
+        "copytables: copied 2 of 2\ncopytables: ${my_db}_copy\\.emp_dept rows=as source\ncopytables: ${my_db}_copy\\.employees rows=as source\ncopytables: `employees` failed: Table 'employees' already exists\ncopytables: copied 0 of 1\n.*copytables: Copied `employees`\\.\ncopytables: copied 1 of 1\ncopytables: ${my_db}_copy\\.employees rows=0, source [1-9]")
     add_test(NAME selftest_mysql_importexternal
              COMMAND openyog "--autoconnect=${OPENYOG_TEST_MYSQL}"
                      "--importexternal=csv:${CMAKE_CURRENT_SOURCE_DIR}/fixtures/import_people.csv:people_csv"

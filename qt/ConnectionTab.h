@@ -16,6 +16,8 @@
 #include "SqlEditor.h"
 #include "QueryModel.h"
 
+#include <functional>
+
 #include <QComboBox>
 #include <QHash>
 #include <QLabel>
@@ -201,6 +203,18 @@ public:
     int queryRowCountForTest(const QString &sql, QString *error);
     /* --printresults selftest: the Messages text, then each result tab's title */
     QStringList resultsForTest() const;
+
+    /* Copy Table(s) To Different Host/Database's work, also run by the
+     * --copytables= selftest: each of `tables` from `srcDb` (structure, and
+     * rows with `withData`) into `tgtDb` over a new connection to `target`,
+     * the database made when missing and a table already there dropped
+     * first with `dropFirst`. A line per table goes to *log; `progress`
+     * (table index, name) stops the copy by returning false. Returns how
+     * many tables were copied. */
+    int copyTablesTo(const QString &srcDb, const QStringList &tables,
+                     const ConnectionParams &target, const QString &tgtDb, bool withData,
+                     bool dropFirst, QStringList *log,
+                     const std::function<bool(int, const QString &)> &progress = {});
 
 public slots:
     void runQuery();                /* F9 — selection or current statement */
