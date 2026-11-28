@@ -142,6 +142,13 @@ signals:
      * the connection's dialect, dropped at the active editor's caret */
     void insertNameRequested(const QString &text);
     void databaseActivated(const QString &db); /* double click → USE */
+    /* the connection's root node clicked: upstream's NSERVER selection,
+     * which shows the server's information in the Info tab */
+    void serverSelected();
+    /* the root node's menu (upstream's IDR_OTHEROPTION: Refresh, Collapse
+     * All, Create Database, …), asked for by a left click on the root as
+     * well as a right click, to open at `globalPos` */
+    void serverMenuRequested(const QPoint &globalPos);
     void tableActivated(const QString &db, const QString &table,
                         const QString &physDb = {}); /* → SELECT; physDb routes
                       the data grid at the right connection (PostgreSQL's

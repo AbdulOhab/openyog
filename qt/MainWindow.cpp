@@ -505,6 +505,7 @@ bool MainWindow::openAndRun(const ConnectionParams &params, bool interactive)
          * primary) — so re-count here too, not just on tab switches */
         m_connectionsLabel->setText(QStringLiteral("Connections: %1").arg(totalLiveConnections()));
     });
+    connect(tab, &ConnectionTab::serverMenuRequested, this, &MainWindow::showServerMenu);
     connect(tab, &ConnectionTab::newTabRequested, this,
             [this](const ConnectionParams &p) { openAndRun(p); });
 
@@ -660,6 +661,28 @@ void MainWindow::openImportExternalData()
     }
     dialog->setAttribute(Qt::WA_DeleteOnClose);
     dialog->show();
+}
+
+void MainWindow::fillServerMenu(QMenu &menu)
+{
+    menu.addAction(m_shared.refreshBrowser);
+    menu.addAction(m_shared.collapseBrowser);
+    menu.addSeparator();
+    menu.addAction(m_shared.createDb);
+    menu.addAction(m_shared.dataSearch);
+    menu.addSeparator();
+    addDisabled(&menu, QStringLiteral("&Scheduled Backups…\tCtrl+Alt+S"));
+    menu.addAction(importExternalAction());
+    menu.addAction(m_shared.runScript);
+    menu.addSeparator();
+    menu.addAction(m_shared.browserColor);
+}
+
+void MainWindow::showServerMenu(const QPoint &globalPos)
+{
+    QMenu menu(this);
+    fillServerMenu(menu);
+    menu.exec(globalPos);
 }
 
 ExecuteScriptDialog *MainWindow::makeExecuteScriptDialog()

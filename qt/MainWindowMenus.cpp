@@ -79,7 +79,8 @@ void MainWindow::buildFileMenu()
         if(auto *t = currentTab())
             t->openSchemaDesigner();
     });
-    QAction *dataSearch = file->addAction(QStringLiteral("New Data Searc&h\tCtrl+Shift+D"));
+    QAction *dataSearch = m_shared.dataSearch =
+        file->addAction(QStringLiteral("New Data Searc&h\tCtrl+Shift+D"));
     dataSearch->setIcon(Icons::get(QStringLiteral("entmenu.ico")));
     connect(dataSearch, &QAction::triggered, this, [this] {
         if(auto *t = currentTab())
@@ -284,10 +285,12 @@ void MainWindow::buildEditMenu()
 {
     /* ================= Edit ========================================= */
     QMenu *edit = menuBar()->addMenu(QStringLiteral("&Edit"));
-    QAction *refresh = edit->addAction(QStringLiteral("Refresh &Object Browser\tF5"));
+    QAction *refresh = m_shared.refreshBrowser =
+        edit->addAction(QStringLiteral("Refresh &Object Browser\tF5"));
     refresh->setIcon(Icons::get(QStringLiteral("refresh_16.ico")));
     connect(refresh, &QAction::triggered, this, &MainWindow::refreshBrowser);
-    QAction *browserColor = edit->addAction(QStringLiteral("Change Objec&t Browser Color"));
+    QAction *browserColor = m_shared.browserColor =
+        edit->addAction(QStringLiteral("Change Objec&t Browser Color"));
     browserColor->setIcon(Icons::get(QStringLiteral("colorpicker.ico")));
     connect(browserColor, &QAction::triggered, this, [this] {
         const QColor cur = ObjectBrowserColor::load();
@@ -300,7 +303,8 @@ void MainWindow::buildEditMenu()
             this, QStringLiteral("Object Browser Color"),
             QStringLiteral("Saved — applies to connections opened from now on."));
     });
-    QAction *collapseAll = edit->addAction(QStringLiteral("Collapse All in Object Browser"));
+    QAction *collapseAll = m_shared.collapseBrowser =
+        edit->addAction(QStringLiteral("Collapse All in Object Browser"));
     collapseAll->setIcon(Icons::get(QStringLiteral("object.ico")));
     connect(collapseAll, &QAction::triggered, this, [this] {
         if(auto *t = currentTab())
@@ -555,7 +559,8 @@ void MainWindow::buildDatabaseMenu()
             QMessageBox::information(this, QStringLiteral("Copy Database"),
                                      QStringLiteral("Open a connection first."));
     });
-    QAction *createDb = database->addAction(QStringLiteral("Create &Database…\tCtrl+D"));
+    QAction *createDb = m_shared.createDb =
+        database->addAction(QStringLiteral("Create &Database…\tCtrl+D"));
     createDb->setIcon(Icons::get(QStringLiteral("new_data.ico")));
     connect(createDb, &QAction::triggered, this, &MainWindow::createDatabase);
     QAction *alterDb = database->addAction(QStringLiteral("&Alter Database…\tF6"));

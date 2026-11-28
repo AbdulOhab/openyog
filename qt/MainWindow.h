@@ -112,6 +112,9 @@ public:
     QStringList selftestCompletions(const QString &sql);      /* --completeat= selftest */
     void selftestDoubleClickBrowserItem(const QString &path); /* --dblclicktreepath= selftest */
     void selftestRefreshBrowser(); /* --refreshbrowser selftest: the toolbar's Refresh */
+    /* --rootmenushot=FILE selftest: left-click the Object Browser's root and
+     * save the menu that opens as FILE */
+    void selftestRootMenuShot(const QString &file);
     void copySelectedTableToHost();                  /* Table menu + --copytablehost selftest */
     void selftestRunAgain();                         /* --runagain selftest: F9 a second time */
     void selftestExplain(const QString &mode);       /* --explain=json|plain selftest */
@@ -174,7 +177,17 @@ private:
         QAction *exportRows = nullptr;
         QAction *runScript = nullptr;
         QAction *expTblData = nullptr;
+        /* the Object Browser root's menu reuses these */
+        QAction *refreshBrowser = nullptr;
+        QAction *collapseBrowser = nullptr;
+        QAction *browserColor = nullptr;
+        QAction *createDb = nullptr;
+        QAction *dataSearch = nullptr;
     } m_shared;
+    /* upstream's IDR_OTHEROPTION, the server node's menu, from the actions
+     * the main menus already have (same icons and shortcuts) */
+    void fillServerMenu(QMenu &menu);
+    void showServerMenu(const QPoint &globalPos);
     void onSelectedTable(void (ConnectionTab::*fn)(const QString &, const QString &));
     void runTx(const QString &sql);
 

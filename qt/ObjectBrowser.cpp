@@ -156,6 +156,10 @@ ObjectBrowser::ObjectBrowser(QWidget *parent) : QWidget(parent)
         QTreeWidgetItem *item = m_tree->itemAt(pos);
         if(!item)
             return;
+        if(item->data(0, Qt::UserRole).toInt() == KConnection) {
+            emit serverMenuRequested(m_tree->viewport()->mapToGlobal(pos));
+            return;
+        }
         QMenu menu(this);
         populateContextMenu(menu, item);
         if(!menu.isEmpty())
@@ -173,6 +177,13 @@ ObjectBrowser::ObjectBrowser(QWidget *parent) : QWidget(parent)
      * nothing switchable and would just surface a USE syntax error. */
     connect(m_tree, &QTreeWidget::itemClicked, this, [this](QTreeWidgetItem *item, int) {
         const int kind = item->data(0, Qt::UserRole).toInt();
+        if(kind == KConnection) {
+            emit serverSelected();
+            /* the menu drops down from the root's row, as a menu button's would */
+            emit serverMenuRequested(
+                m_tree->viewport()->mapToGlobal(m_tree->visualItemRect(item).bottomLeft()));
+            return;
+        }
         /* Info tab: any real schema object, single click — a KTable (under
          * "Tables") or a KLeaf under one of the other object folders
          * (Views/Stored Procs/Functions/Triggers/Events), not a Columns/

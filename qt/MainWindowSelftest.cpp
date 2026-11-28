@@ -21,6 +21,8 @@
 
 #include <QApplication>
 #include <QFile>
+#include <QMenu>
+#include <QTimer>
 #include <QStringDecoder>
 #include <QTemporaryDir>
 #include <QTextStream>
@@ -277,6 +279,21 @@ void MainWindow::selftestRefreshBrowser()
     refreshBrowser();
 }
 
+void MainWindow::selftestRootMenuShot(const QString &file)
+{
+    auto *tab = currentTab();
+    if(!tab)
+        return;
+    /* the click's menu runs its own event loop: grab it from inside, then close it */
+    QTimer::singleShot(500, this, [file] {
+        if(QWidget *popup = QApplication::activePopupWidget()) {
+            popup->grab().save(file);
+            popup->close();
+        }
+    });
+    tab->clickBrowserItem(QString());
+}
+
 void MainWindow::selftestCollapseBrowserItem(const QString &path)
 {
     if(auto *tab = currentTab())
@@ -298,6 +315,16 @@ QStringList MainWindow::selftestDumpTree(const QString &path)
 
 QStringList MainWindow::selftestTreeMenu(const QString &path)
 {
+    if(path.isEmpty()) { /* the root: MainWindow's server menu */
+        QMenu menu;
+        fillServerMenu(menu);
+        QStringList out;
+        for(QAction *a : menu.actions())
+            out << (a->isSeparator()
+                        ? QStringLiteral("---")
+                        : a->text() + (a->isEnabled() ? QString() : QStringLiteral(" [disabled]")));
+        return out;
+    }
     if(auto *tab = currentTab())
         return tab->browserContextMenuItems(path);
     return {};

@@ -359,6 +359,9 @@ signals:
      * carries activeConnectionLabel() for the status bar, which
      * MainWindow also uses as the cue to re-count live connections */
     void activeConnectionChanged(const QString &label);
+    /* the Object Browser's root clicked: MainWindow opens the server menu
+     * there, from its own actions */
+    void serverMenuRequested(const QPoint &globalPos);
 
 private:
     void applyResults(const QVector<QueryResult> &results, const QString &tabPrefix);
@@ -372,6 +375,12 @@ private:
                        const QString &physDb);
     QString buildObjectInfoHtml(IDbConnection *conn, const QString &db, const QString &objType,
                                 const QString &name);
+    /* the root node clicked → the Info tab (upstream ObjectInfo::
+     * ShowServerInfo, its summary part): the connection's version, host,
+     * user, port and charset; filled, not brought to the front, as upstream
+     * leaves the result tabs as they are */
+    void showServerInfo();
+    QString buildServerInfoHtml();
 
     ConnectionParams m_params;
     IDbConnection *m_conn = nullptr; /* browsing (GUI thread) */

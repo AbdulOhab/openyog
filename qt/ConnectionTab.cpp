@@ -552,6 +552,9 @@ ConnectionTab::ConnectionTab(const ConnectionParams &params, QWidget *parent)
         ed->setFocus();
     });
     connect(m_browser, &ObjectBrowser::databaseActivated, this, &ConnectionTab::useDatabase);
+    connect(m_browser, &ObjectBrowser::serverSelected, this, &ConnectionTab::showServerInfo);
+    connect(m_browser, &ObjectBrowser::serverMenuRequested, this,
+            &ConnectionTab::serverMenuRequested);
     connect(m_browser, &ObjectBrowser::tableActivated, this,
             [this](const QString &db, const QString &table, const QString &physDb) {
                 loadTableData(db, table, physDb, true);
@@ -720,6 +723,23 @@ IDbConnection *ConnectionTab::connectionFor(const QString &database, QString *er
     return c;
 }
 
+namespace {
+/* the Info tab's look, shared by the object and the server pages */
+QString infoTabStyle()
+{
+    return QStringLiteral(
+        "<style>"
+        "table{border-collapse:collapse;margin:4px 0 14px 0}"
+        "th,td{border:1px solid palette(mid);padding:3px 8px;font-size:12px;text-align:left}"
+        "th{background:palette(highlight);color:palette(highlighted-text);font-weight:bold}"
+        "h3{border-bottom:2px solid palette(highlight);padding-bottom:4px;margin-bottom:10px}"
+        "h4{margin:14px 0 4px 0}"
+        "pre{background:palette(alternate-base);border:1px solid palette(mid);"
+        "padding:6px;white-space:pre-wrap;font-size:12px}"
+        "</style>");
+}
+} // namespace
+
 /* upstream ObjectInfo.cpp: Column Information (SHOW FULL FIELDS) + Index
  * Information (SHOW KEYS) + DDL Information (SHOW CREATE) for a table/view;
  * DDL alone for a procedure/function/trigger/event — same three-section
@@ -759,16 +779,7 @@ QString ConnectionTab::buildObjectInfoHtml(IDbConnection *conn, const QString &d
     };
 
     const QString nice = objType.left(1) + objType.mid(1).toLower();
-    QString html = QStringLiteral(
-        "<style>"
-        "table{border-collapse:collapse;margin:4px 0 14px 0}"
-        "th,td{border:1px solid palette(mid);padding:3px 8px;font-size:12px;text-align:left}"
-        "th{background:palette(highlight);color:palette(highlighted-text);font-weight:bold}"
-        "h3{border-bottom:2px solid palette(highlight);padding-bottom:4px;margin-bottom:10px}"
-        "h4{margin:14px 0 4px 0}"
-        "pre{background:palette(alternate-base);border:1px solid palette(mid);"
-        "padding:6px;white-space:pre-wrap;font-size:12px}"
-        "</style>");
+    QString html = infoTabStyle();
     html += QStringLiteral("<h3>%1: %2</h3>").arg(nice, name.toHtmlEscaped());
 
     if(objType == QStringLiteral("TABLE") || objType == QStringLiteral("VIEW")) {
@@ -841,6 +852,60 @@ void ConnectionTab::updateInfoTab(const QString &db, const QString &objType, con
     m_info->setHtml(
         conn ? buildObjectInfoHtml(conn, db, objType, name)
              : QStringLiteral("<p style='color:#c0392b'>%1</p>").arg(error.toHtmlEscaped()));
+}
+
+void ConnectionTab::showServerInfo()
+{
+    m_info->setHtml(buildServerInfoHtml());
+}
+
+QString ConnectionTab::buildServerInfoHtml()
+{
+    if(!m_conn)
+        return QStringLiteral("<p style='color:#c0392b'>Not connected.</p>");
+    const auto rowOpen = [](int i) {
+        return i % 2 ? QStringLiteral("<tr style='background:palette(alternate-base)'>")
+                     : QStringLiteral("<tr>");
+    };
+    const auto scalar = [&](const QString &sql) {
+        DbResultSet rs;
+        return m_conn->query(sql, &rs, nullptr) && !rs.rows.isEmpty() ? rs.rows.first().value(0)
+                                                                      : QString();
+    };
+
+    const SqlDriverType driver = m_params.driverType;
+    QList<QPair<QString, QString>> about;
+    QString title;
+    if(driver == SqlDriverType::Sqlite) {
+        title = m_params.filePath;
+        about = {{QStringLiteral("SQLite Version"), m_conn->serverInfo()},
+                 {QStringLiteral("File"), m_params.filePath}};
+    } else {
+        title = QStringLiteral("%1@%2").arg(m_params.user, m_params.host);
+        const bool mysql = driver == SqlDriverType::Mysql;
+        about = {{mysql ? QStringLiteral("MySQL Version") : QStringLiteral("PostgreSQL Version"),
+                  m_conn->serverInfo()},
+                 {QStringLiteral("Host"), m_params.host},
+                 {QStringLiteral("User"), m_params.user},
+                 {QStringLiteral("Port"), QString::number(m_params.port)}};
+        if(mysql)
+            about << qMakePair(QStringLiteral("Server Default Charset"),
+                               scalar(QStringLiteral("SELECT @@character_set_server")));
+        else
+            about << qMakePair(QStringLiteral("Database"), m_params.database)
+                  << qMakePair(QStringLiteral("Server Encoding"),
+                               scalar(QStringLiteral("SHOW server_encoding")));
+    }
+
+    QString html = infoTabStyle();
+    html +=
+        QStringLiteral("<h3>Server Information For - %1</h3><table>").arg(title.toHtmlEscaped());
+    int i = 0;
+    for(const auto &[name, value] : about)
+        html += rowOpen(i++) + QStringLiteral("<th>%1</th><td>%2</td></tr>")
+                                   .arg(name.toHtmlEscaped(), value.toHtmlEscaped());
+    html += QStringLiteral("</table>");
+    return html;
 }
 
 bool ConnectionTab::switchDatabase(const QString &database)

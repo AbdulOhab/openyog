@@ -259,6 +259,9 @@ int main(int argc, char *argv[])
         /* --refreshbrowser: the toolbar's Refresh, in its place among the tree gestures */
         if(a == QStringLiteral("--refreshbrowser"))
             treeActions.append({QStringLiteral("refresh"), QString()});
+        if(a.startsWith(QStringLiteral("--rootmenushot=")))
+            treeActions.append(
+                {QStringLiteral("rootmenushot"), a.mid(QStringLiteral("--rootmenushot=").size())});
         if(a.startsWith(QStringLiteral("--dumptree=")))
             dumpTreePaths.append(a.mid(QStringLiteral("--dumptree=").size()));
         if(a == QStringLiteral("--dumpeditor"))
@@ -926,6 +929,8 @@ int main(int argc, char *argv[])
                             w->selftestDoubleClickBrowserItem(path);
                         else if(verb == QStringLiteral("refresh"))
                             w->selftestRefreshBrowser();
+                        else if(verb == QStringLiteral("rootmenushot"))
+                            w->selftestRootMenuShot(path);
                     }
                     for(const QString &dumpPath : dumpTreePaths) {
                         QTextStream(stdout) << "---- tree @ " << dumpPath << '\n';
