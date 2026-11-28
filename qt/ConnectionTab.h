@@ -94,8 +94,9 @@ public:
     /* has the user actually picked a schema for this tab yet (via the
      * toolbar combo), as opposed to defaultDb() just falling back to
      * "public" because m_currentSchema is still empty? Always true for
-     * MySQL/SQLite (currentDatabase() there was an explicit choice
-     * already, made in the Connect dialog, not an assumed default).
+     * SQLite (one database, "main"); for MySQL true once there is a
+     * database (the Connect dialog's, or one picked in the tree or the
+     * combo), false for a connection saved with no database.
      * MainWindow's toolbar combo uses this to decide whether to show
      * defaultDb() or stay blank/unselected — pre-filling "public" as
      * though it were chosen, when it's really just this class's own
@@ -103,6 +104,8 @@ public:
      * reflecting a real choice. */
     bool hasExplicitSchema() const
     {
+        if(m_params.driverType == SqlDriverType::Mysql)
+            return !m_params.database.isEmpty();
         return m_params.driverType != SqlDriverType::Postgres || !m_currentSchema.isEmpty();
     }
     /* PostgreSQL only: an already-open connection to `database` on this

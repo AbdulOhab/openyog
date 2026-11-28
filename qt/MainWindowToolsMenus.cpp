@@ -625,6 +625,8 @@ void MainWindow::buildToolbarAndStatusBar()
 
     m_dbCombo = new QComboBox(toolbar);
     m_dbCombo->setMinimumContentsLength(22);
+    /* upstream's NODBSELECTED, shown while nothing is picked (index -1) */
+    m_dbCombo->setPlaceholderText(QStringLiteral("No database selected"));
     toolbar->addWidget(m_dbCombo);
     connect(m_dbCombo, &QComboBox::activated, this,
             [this](int index) { useDatabaseFromCombo(m_dbCombo->itemText(index)); });
