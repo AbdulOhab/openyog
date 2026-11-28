@@ -42,7 +42,7 @@ SchemaDesigner::SchemaDesigner(const QString &database, Loader loader, QWidget *
      * settles after it is shown (and the result pane steps aside) */
     m_view->resized = [this] {
         if(m_autoFit)
-            fitToWindow();
+            firstView();
     };
     m_view->userZoomed = [this] { m_autoFit = false; };
     m_view->tableDoubleClicked = [this](Diagram::Table *t) {
@@ -160,7 +160,7 @@ void SchemaDesigner::reload()
     m_hidden.intersect(names);
     rebuild(true);
     if(m_autoFit)
-        fitToWindow();
+        firstView();
 }
 
 void SchemaDesigner::autoArrange()
@@ -269,6 +269,22 @@ void SchemaDesigner::hideTable(const QString &table)
     m_hidden.insert(table);
     rebuild(true);
     saveLayout();
+}
+
+void SchemaDesigner::firstView()
+{
+    const QRectF r = m_scene->itemsBoundingRect().adjusted(-24, -24, 24, 24);
+    const QSize vp = m_view->viewport()->size();
+    if(r.isEmpty() || vp.isEmpty())
+        return;
+    const qreal fit = std::min(vp.width() / r.width(), vp.height() / r.height());
+    if(fit >= kReadableZoom) {
+        fitToWindow();
+        return;
+    }
+    m_autoFit = false; /* resizes leave it where it is, as after a zoom by hand */
+    m_view->setZoom(1);
+    m_view->centerOn(r.topLeft() + QPointF(vp.width() / 2.0, vp.height() / 2.0));
 }
 
 void SchemaDesigner::fitToWindow()

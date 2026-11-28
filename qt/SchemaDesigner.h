@@ -70,6 +70,11 @@ private:
     void rebuild(bool keepPositions);
     void hideTable(const QString &table);
     void findNext();
+    /* the view a load or a resize starts from while not zoomed by hand: the
+     * whole diagram when it can be read so (Fit at kReadableZoom or more),
+     * else 100% from its top-left corner: 589 tables fitted are specks */
+    void firstView();
+    static constexpr qreal kReadableZoom = 0.4;
     void fitToWindow();
     void updateInfo();
     void showContextMenu(const QPoint &viewPos);
