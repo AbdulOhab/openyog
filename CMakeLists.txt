@@ -178,6 +178,14 @@ find_path(QSCINTILLA_INCLUDE_DIR Qsci/qsciscintilla.h
 find_library(QSCINTILLA_LIBRARY NAMES qscintilla2_qt6 REQUIRED)
 target_include_directories(openyog PRIVATE ${QSCINTILLA_INCLUDE_DIR} ${PQ_INCLUDE_DIR})
 target_link_libraries(openyog PRIVATE wycore Qt6::Widgets ZLIB::ZLIB ${MARIADB_LIBRARY} ${SQLITE3_LIBRARY} ${PQ_LIBRARY} ${QSCINTILLA_LIBRARY})
+# Windows links QScintilla's DLL, which its qsciglobal.h asks QSCINTILLA_DLL
+# for: without it the classes aren't dllimport, the signal addresses taken here
+# aren't the DLL's own, and every connect to a QScintilla signal failed
+# ("signal not found") — the editor's completion pick and the status bar's
+# Ln/Col among them
+if(WIN32)
+    target_compile_definitions(openyog PRIVATE QSCINTILLA_DLL)
+endif()
 target_compile_options(openyog PRIVATE -Wall)
 target_compile_definitions(openyog PRIVATE OPENYOG_VERSION="${PROJECT_VERSION}")
 

@@ -448,7 +448,33 @@ int compTest(int &argc, char **argv)
     QTextStream(stdout) << "comptest: typing 'o.' pops orders columns = " << dot.join(',')
                         << (okDot ? "  PASS" : "  FAIL") << " | no popup inside a string"
                         << (okStr ? "  PASS\n" : "  FAIL\n");
-    return (ok && okT && okC && ok1 && ok3 && okDot && okStr && okDown) ? 0 : 1;
+    /* 6. the list's pick lands in the text on Enter and Tab; Space only ends
+     * the name, as upstream's stop characters. The Windows build lost the
+     * pick: its connect to QScintilla's userListActivated failed without
+     * QSCINTILLA_DLL (CMakeLists.txt) */
+    ed.resize(600, 300);
+    ed.show();
+    const auto pickWith = [&ed](int key, const QString &text) {
+        ed.setPlainText(QStringLiteral("SELECT * FROM em"));
+        ed.moveCursorToEnd();
+        QKeyEvent typed(QEvent::KeyPress, Qt::Key_P, Qt::NoModifier, QStringLiteral("p"));
+        QCoreApplication::sendEvent(&ed, &typed);
+        QCoreApplication::processEvents();
+        QKeyEvent pick(QEvent::KeyPress, key, Qt::NoModifier, text);
+        QCoreApplication::sendEvent(&ed, &pick);
+        QCoreApplication::processEvents();
+        return ed.text();
+    };
+    const QString byEnter = pickWith(Qt::Key_Return, QStringLiteral("\r"));
+    const QString byTab = pickWith(Qt::Key_Tab, QStringLiteral("\t"));
+    const QString bySpace = pickWith(Qt::Key_Space, QStringLiteral(" "));
+    const bool okPick = byEnter == QStringLiteral("SELECT * FROM employees") &&
+                        byTab == QStringLiteral("SELECT * FROM employees") &&
+                        bySpace == QStringLiteral("SELECT * FROM emp ");
+    QTextStream(stdout) << "comptest: Enter/Tab put the pick in, Space doesn't = [" << byEnter
+                        << "] [" << byTab << "] [" << bySpace << "]"
+                        << (okPick ? "  PASS\n" : "  FAIL\n");
+    return (ok && okT && okC && ok1 && ok3 && okDot && okStr && okDown && okPick) ? 0 : 1;
 }
 
 /* --connmanagertest — the connection manager's saved list, as GitHub issues

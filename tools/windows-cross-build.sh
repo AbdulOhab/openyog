@@ -141,7 +141,7 @@ if command -v wine >/dev/null; then
     export WINEPREFIX="${WINEPREFIX:-$BUILD/wine}" WINEDEBUG=-all
     export WINEDLLOVERRIDES="mscoree,mshtml=" QT_QPA_PLATFORM=offscreen
     fails=0
-    for t in --version --stmtattest --icontest --keychaintest; do
+    for t in --version --stmtattest --icontest --keychaintest --comptest; do
         if (cd "$DEPLOY" && timeout 300 wine openyog.exe "$t"); then
             echo "wine $t: ok"
         else
