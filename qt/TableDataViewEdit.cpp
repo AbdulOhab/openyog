@@ -206,7 +206,7 @@ void TableDataView::revertPendingEdits()
 
 void TableDataView::deleteSelectedRow()
 {
-    if(!m_valid)
+    if(!canEdit())
         return;
     /* checked rows win: toggle-delete each.  Descending order so that an
      * Inserted row being removed outright doesn't shift the rows below it. */
@@ -227,7 +227,7 @@ void TableDataView::deleteSelectedRow()
 
 void TableDataView::addRow()
 {
-    if(!m_valid)
+    if(!canEdit())
         return;
     const int r = m_model->stageNewRow();
     m_grid->setCurrentIndex(m_model->index(r, 0));
@@ -239,7 +239,7 @@ void TableDataView::addRow()
 void TableDataView::duplicateRow()
 {
     const QModelIndex idx = m_grid->currentIndex();
-    if(!m_valid || !idx.isValid())
+    if(!canEdit() || !idx.isValid())
         return;
     const int src = idx.row();
     const int r = m_model->stageNewRow();
@@ -256,7 +256,7 @@ void TableDataView::duplicateRow()
 void TableDataView::setCellNull()
 {
     const QModelIndex idx = m_grid->currentIndex();
-    if(!m_valid || !idx.isValid())
+    if(!canEdit() || !idx.isValid())
         return;
     m_model->stage(idx.row(), idx.column(), QStringLiteral("NULL"));
 }
@@ -266,7 +266,7 @@ void TableDataView::setCellNull()
 void TableDataView::setCellEmpty()
 {
     const QModelIndex idx = m_grid->currentIndex();
-    if(!m_valid || !idx.isValid())
+    if(!canEdit() || !idx.isValid())
         return;
     m_model->stage(idx.row(), idx.column(), QString());
 }
@@ -278,7 +278,7 @@ void TableDataView::setCellEmpty()
 void TableDataView::setCellDefault()
 {
     const QModelIndex idx = m_grid->currentIndex();
-    if(!m_valid || !idx.isValid())
+    if(!canEdit() || !idx.isValid())
         return;
     m_model->stageExpr(idx.row(), idx.column(), QStringLiteral("(DEFAULT)"),
                        QStringLiteral("DEFAULT"));
@@ -309,7 +309,7 @@ QByteArray TableDataView::fetchCellBytes(int row, int col) const
 void TableDataView::editCellInTextEditor()
 {
     const QModelIndex idx = m_grid->currentIndex();
-    if(!m_valid || !idx.isValid())
+    if(!canEdit() || !idx.isValid())
         return;
     const int row = idx.row(), c = idx.column();
     const QString col = m_model->columns().value(c);
@@ -475,7 +475,7 @@ void TableDataView::editCellInTextEditor()
 /* empty fields are skipped; nullable empty fields become NULL */
 void TableDataView::insertRowWithValues()
 {
-    if(!m_valid || !m_conn)
+    if(!canEdit() || !m_conn)
         return;
 
     QDialog dlg(this);

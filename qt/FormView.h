@@ -63,6 +63,8 @@ public:
         return m_row;
     }
     void setCurrentRow(int row);
+    /* a view's rows: every field read-only, no New/Duplicate/Delete */
+    void setReadOnly(bool on);
     /* write whatever is typed in a field into the model (edits are otherwise
      * committed when a field loses focus) */
     void commit();
@@ -115,6 +117,7 @@ private:
     QList<Field> m_fields;
     int m_row = 0;
     bool m_loading = false; /* refresh() is writing widgets — ignore their signals */
+    bool m_readOnly = false;
 
     QToolButton *m_first = nullptr;
     QToolButton *m_prev = nullptr;

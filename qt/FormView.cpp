@@ -354,6 +354,7 @@ void FormView::refresh()
     m_scroll->setVisible(have);
     m_empty->setVisible(!have);
     m_empty->setText(m_columns.isEmpty() ? QStringLiteral("Open a table to see its rows here.")
+                     : m_readOnly        ? QStringLiteral("No rows.")
                                          : QStringLiteral("No rows — use “New row” to add one."));
     m_banner->hide();
     if(have) {
@@ -369,7 +370,7 @@ void FormView::refresh()
             QString shown = isNull ? QString() : value;
             if(untouchedBlob && !isNull)
                 shown = QStringLiteral("<BLOB>");
-            const bool locked = state == Deleted || col.blob;
+            const bool locked = m_readOnly || state == Deleted || col.blob;
             if(f.line) {
                 f.line->setText(shown);
                 f.line->setReadOnly(locked);
@@ -385,7 +386,7 @@ void FormView::refresh()
                 f.multi->setPlaceholderText(isNull ? QStringLiteral("NULL") : QString());
             }
             f.nullBox->setChecked(isNull);
-            f.nullBox->setEnabled(col.nullable && !col.blob && state != Deleted);
+            f.nullBox->setEnabled(!m_readOnly && col.nullable && !col.blob && state != Deleted);
             styleField(f, c, state);
             if(col.blob)
                 refreshBlobPreview(c, state);
@@ -420,9 +421,16 @@ void FormView::updateNav()
     m_prev->setEnabled(n > 0 && m_row > 0);
     m_next->setEnabled(n > 0 && m_row < n - 1);
     m_last->setEnabled(n > 0 && m_row < n - 1);
-    m_new->setEnabled(!m_columns.isEmpty());
-    m_dup->setEnabled(n > 0);
-    m_del->setEnabled(n > 0);
+    m_new->setEnabled(!m_readOnly && !m_columns.isEmpty());
+    m_dup->setEnabled(!m_readOnly && n > 0);
+    m_del->setEnabled(!m_readOnly && n > 0);
+}
+
+/* on: a view's rows — fields locked, New/Duplicate/Delete off; off: a table's */
+void FormView::setReadOnly(bool on)
+{
+    m_readOnly = on;
+    refresh();
 }
 
 void FormView::setCurrentRow(int row)
@@ -474,7 +482,7 @@ void FormView::refreshBlobPreview(int col, int state)
         f.blobSave->setEnabled(false);
         return;
     }
-    f.blobLoad->setEnabled(true);
+    f.blobLoad->setEnabled(!m_readOnly);
     f.blobSave->setEnabled(state == Normal && !dirty && m_hooks.blobBytes);
     if(state == Inserted || dirty) {
         /* staged bytes live in the model only as a hex-literal string — no

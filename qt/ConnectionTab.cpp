@@ -526,9 +526,10 @@ ConnectionTab::ConnectionTab(const ConnectionParams &params, QWidget *parent)
         m_keepAliveTimer->start();
     }
 
-    /* a click shows the object in Info AND — for a table — loads its
-     * Table Data grid immediately, so both right-pane tabs sit on the
-     * same object at the same time (owner directive: the old lazy path
+    /* a click shows the object in Info AND — for a table, and for a view
+     * read-only as upstream — loads its Table Data grid immediately, so
+     * both right-pane tabs sit on the same object at the same time (owner
+     * directive: the old lazy path
      * parked the click in m_pendingTable and only loaded the grid if
      * Table Data happened to be in front, leaving Info on the new table
      * while the grid still showed the previous one — "আলাদা লোড").
@@ -539,13 +540,14 @@ ConnectionTab::ConnectionTab(const ConnectionParams &params, QWidget *parent)
             [this](const QString &db, const QString &objType, const QString &name,
                    const QString &physDb) {
                 updateInfoTab(db, objType, name, physDb);
-                if(objType != QStringLiteral("TABLE"))
+                const bool isView = objType == QStringLiteral("VIEW");
+                if(objType != QStringLiteral("TABLE") && !isView)
                     return;
                 if(m_tableData->hasStagedEdits())
                     return;
                 if(QStringList{physDb, db, name}.join(QLatin1Char('\x1f')) == m_loadedTableKey)
                     return;
-                loadTableData(db, name, physDb, false);
+                loadTableData(db, name, physDb, false, isView);
             });
     connect(m_browser, &ObjectBrowser::insertNameRequested, this, [this](const QString &text) {
         SqlEditor *ed = currentEditor();
@@ -2102,7 +2104,7 @@ QString ConnectionTab::tdMenuDumpForTest(int row, int col)
  * ever moved between m_conn and the pool — never deleted — so the pointer
  * stays valid for this tab's life. `activate` brings the tab to the front. */
 void ConnectionTab::loadTableData(const QString &db, const QString &table, const QString &physDb,
-                                  bool activate)
+                                  bool activate, bool readOnly)
 {
     if(!m_conn)
         return;
@@ -2114,7 +2116,7 @@ void ConnectionTab::loadTableData(const QString &db, const QString &table, const
         m_resultTabs->setCurrentWidget(m_messages);
         return;
     }
-    m_tableData->load(c, db, table);
+    m_tableData->load(c, db, table, readOnly);
     m_loadedTableKey = QStringList{physDb, db, table}.join(QLatin1Char('\x1f'));
     /* remember whose connection is feeding the grid — primary (empty) or a
      * foreign database's side connection — so the status bar can say which

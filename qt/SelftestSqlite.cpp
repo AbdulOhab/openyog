@@ -14,6 +14,7 @@
 #include "Theme.h"
 #include "db/IDbDriver.h"
 #include "db/IDbConnection.h"
+#include "TableDataView.h"
 
 #include <QApplication>
 #include <QCheckBox>
@@ -634,6 +635,37 @@ int sqliteMiscTest(int &argc, char **argv, const QString &path)
     check(fkMySql.contains(QStringLiteral("FOREIGN KEY (`id`, `name`)")) &&
               fkMySql.contains(QStringLiteral("REFERENCES `staff` (`id`, `name`)")),
           "fk: composite key comma-joins both column lists");
+
+    /* --- a view's Table Data (GitHub #5): its rows show, read-only as
+     * upstream's, so no gesture stages a change; a table's still does */
+    check(c->query(QStringLiteral("CREATE VIEW \"staff_view\" AS SELECT \"id\", \"name\" FROM "
+                                  "\"staff\""),
+                   nullptr, &stmtErr),
+          "view: create a view");
+    {
+        TableDataView tdv;
+        tdv.load(c, QString(), QStringLiteral("staff_view"), /*readOnly=*/true);
+        check(tdv.cellTextForTest(0, 1) == QStringLiteral("a"), "view: its rows load");
+        const QString menu = tdv.contextMenuDumpForTest(0, 1);
+        check(menu.contains(QStringLiteral("Insert New Row  [off]")) &&
+                  menu.contains(QStringLiteral("Set To NULL  [off]")) &&
+                  menu.contains(QStringLiteral("Duplicate Current Row  [off]")) &&
+                  menu.contains(QStringLiteral("Copy Cell Data To Clipboard  [on]")),
+              "view: the menu's edit items are off, copy stays on");
+        tdv.addRow();
+        tdv.formTestCommand(QStringLiteral("formnew"));
+        tdv.formTestCommand(QStringLiteral("form:0|formedit:1:changed"));
+        tdv.formTestCommand(QStringLiteral("formdel"));
+        check(!tdv.hasStagedEdits() && tdv.cellTextForTest(0, 1) == QStringLiteral("a"),
+              "view: insert, form edit and delete stage nothing");
+
+        tdv.load(c, QString(), QStringLiteral("staff"));
+        check(tdv.contextMenuDumpForTest(0, 1).contains(QStringLiteral("Insert New Row  [on]")),
+              "view: a table loaded after it is editable again");
+        tdv.formTestCommand(QStringLiteral("form:0|formedit:1:changed"));
+        check(tdv.hasStagedEdits(), "view: a table's form edit stages");
+        tdv.revertPendingEdits();
+    }
 
     delete c;
     return fails == 0 ? 0 : 1;

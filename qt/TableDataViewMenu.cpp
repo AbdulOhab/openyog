@@ -46,7 +46,8 @@ QMenu *TableDataView::buildContextMenu(const QModelIndex &at)
     QMenu *menu = new QMenu(this);
 
     /* -- exactly upstream's list, in .rc order, with DataView's enable rules */
-    menu->addAction(QStringLiteral("Insert New Row"), this, &TableDataView::addRow);
+    QAction *insert =
+        menu->addAction(QStringLiteral("Insert New Row"), this, &TableDataView::addRow);
     QAction *save =
         menu->addAction(QStringLiteral("Save Changes"), this, &TableDataView::applyPendingEdits);
     QAction *delrows = menu->addAction(QStringLiteral("Delete Selected Row(s)"), this,
@@ -177,14 +178,19 @@ QMenu *TableDataView::buildContextMenu(const QModelIndex &at)
     QAction *bigEdit = menu->addAction(QStringLiteral("&Edit Cell in Text Editor…"), this,
                                        &TableDataView::editCellInTextEditor);
     bigEdit->setEnabled(cellOk && !del);
-    menu->addAction(QStringLiteral("Add Row (with &values…)"), this,
-                    &TableDataView::insertRowWithValues);
+    QAction *insertValues = menu->addAction(QStringLiteral("Add Row (with &values…)"), this,
+                                            &TableDataView::insertRowWithValues);
     menu->addAction(QStringLiteral("&Check All Rows"), this, [this] { checkAllRows(true); });
     QAction *uncheck =
         menu->addAction(QStringLiteral("&Uncheck All Rows"), this, [this] { checkAllRows(false); });
     uncheck->setEnabled(nchecked > 0);
     menu->addSeparator();
     menu->addAction(QStringLiteral("&Refresh"), this, &TableDataView::refresh);
+
+    /* a view's rows: every gesture that stages a change is off */
+    if(m_readOnly)
+        for(QAction *a : {insert, delrows, setEmpty, setNull, setDef, dup, bigEdit, insertValues})
+            a->setEnabled(false);
 
     return menu;
 }

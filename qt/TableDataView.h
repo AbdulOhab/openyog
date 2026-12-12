@@ -43,7 +43,9 @@ protected:
     bool eventFilter(QObject *o, QEvent *e) override;
 
 public slots:
-    void load(IDbConnection *conn, const QString &db, const QString &table);
+    /* readOnly: a view — its rows are shown, never edited (upstream keeps a
+     * view's Table Data read-only) */
+    void load(IDbConnection *conn, const QString &db, const QString &table, bool readOnly = false);
     void clear();
     void editCell(int row, int col, const QString &value);      /* selftest: stage+apply */
     void stageCellOnly(int row, int col, const QString &value); /* selftest: stage, no apply */
@@ -120,6 +122,11 @@ private:
     /* row identity from the model's ORIGINAL values: "`pk`='v' and …" */
     QString whereFromOrigRow(int row) const;
     bool discardStagedEdits(const QString &action); /* prompt if pending */
+    /* rows loaded and not a view's — every staging gesture checks this */
+    bool canEdit() const
+    {
+        return m_valid && !m_readOnly;
+    }
 
     /* apply a WHERE clause (empty clears it): updates m_where, the filter
      * button's icon/tooltip, resets to the first page, and reloads —
@@ -152,6 +159,7 @@ private:
     QList<int> m_pkColumns; /* indexes into m_columns */
     bool m_hasPrimary = false;
     bool m_valid = false;
+    bool m_readOnly = false; /* a view is loaded — see load() */
 
     QLabel *m_label = nullptr;
     QWidget *m_applyBar = nullptr;
@@ -175,6 +183,8 @@ private:
     QWidget *m_tools = nullptr;
     QToolButton *m_tbApply = nullptr;  /* save staged edits (enabled when pending) */
     QToolButton *m_tbRevert = nullptr; /* discard staged edits */
+    QToolButton *m_tbAdd = nullptr;    /* insert row */
+    QToolButton *m_tbDup = nullptr;    /* duplicate current row */
     QToolButton *m_tbDelRow = nullptr; /* mark current row for deletion */
     QToolButton *m_tbGrid = nullptr;   /* view toggles — exclusive, checkable */
     QToolButton *m_tbForm = nullptr;

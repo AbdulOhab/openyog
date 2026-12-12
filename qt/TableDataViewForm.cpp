@@ -58,7 +58,7 @@ void TableDataView::syncFormColumns()
 
 void TableDataView::formNewRow()
 {
-    if(!m_valid)
+    if(!canEdit())
         return;
     const int r = m_model->stageNewRow();
     m_formView->setCurrentRow(r);
@@ -67,7 +67,7 @@ void TableDataView::formNewRow()
 /* same as the grid's Duplicate: auto-increment columns stay blank */
 void TableDataView::formDuplicateRow(int src)
 {
-    if(!m_valid || src < 0 || src >= m_model->rowCount())
+    if(!canEdit() || src < 0 || src >= m_model->rowCount())
         return;
     const int r = m_model->stageNewRow();
     for(int c = 0; c < m_columns.size(); ++c)
@@ -80,7 +80,7 @@ void TableDataView::formDuplicateRow(int src)
 
 void TableDataView::formDeleteRow(int row)
 {
-    if(!m_valid || row < 0 || row >= m_model->rowCount())
+    if(!canEdit() || row < 0 || row >= m_model->rowCount())
         return;
     m_model->toggleDeleted(row); /* an Inserted row just disappears */
 }

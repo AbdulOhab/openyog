@@ -131,14 +131,13 @@ TableDataView::TableDataView(QWidget *parent) : QWidget(parent)
 
     /* insert is a plain button upstream (TBSTYLE_BUTTON); "insert with values"
      * lives in the right-click menu, like SQLyog */
-    auto *btnAdd = mkTool(ico(QStringLiteral("result_insert.ico"), QStyle::SP_FileDialogNewFolder),
-                          QStringLiteral("Insert row"));
-    connect(btnAdd, &QToolButton::clicked, this, &TableDataView::addRow);
+    m_tbAdd = mkTool(ico(QStringLiteral("result_insert.ico"), QStyle::SP_FileDialogNewFolder),
+                     QStringLiteral("Insert row"));
+    connect(m_tbAdd, &QToolButton::clicked, this, &TableDataView::addRow);
 
-    auto *btnDup =
-        mkTool(ico(QStringLiteral("duplicaterow.ico"), QStyle::SP_FileDialogDetailedView),
-               QStringLiteral("Duplicate current row"));
-    connect(btnDup, &QToolButton::clicked, this, &TableDataView::duplicateRow);
+    m_tbDup = mkTool(ico(QStringLiteral("duplicaterow.ico"), QStyle::SP_FileDialogDetailedView),
+                     QStringLiteral("Duplicate current row"));
+    connect(m_tbDup, &QToolButton::clicked, this, &TableDataView::duplicateRow);
 
     m_tbApply = mkTool(ico(QStringLiteral("result_save.ico"), QStyle::SP_DialogSaveButton),
                        QStringLiteral("Save staged changes (Apply)"));
@@ -264,8 +263,8 @@ TableDataView::TableDataView(QWidget *parent) : QWidget(parent)
     tl->addWidget(btnExport);
     tl->addWidget(btnCopy);
     tl->addWidget(vsep());
-    tl->addWidget(btnAdd);
-    tl->addWidget(btnDup);
+    tl->addWidget(m_tbAdd);
+    tl->addWidget(m_tbDup);
     tl->addWidget(m_tbApply);
     tl->addWidget(m_tbDelRow);
     tl->addWidget(m_tbRevert);
@@ -413,11 +412,19 @@ bool TableDataView::eventFilter(QObject *o, QEvent *e)
 
 /* ---------------- grid context menu (upstream IDR_QUERYLISTMENU) ---------- */
 
-void TableDataView::load(IDbConnection *conn, const QString &db, const QString &table)
+void TableDataView::load(IDbConnection *conn, const QString &db, const QString &table,
+                         bool readOnly)
 {
     m_conn = conn;
     m_db = db;
     m_table = table;
+    m_readOnly = readOnly;
+    m_model->setReadOnly(readOnly);
+    if(m_formView)
+        m_formView->setReadOnly(readOnly);
+    for(QToolButton *b : {m_tbAdd, m_tbDup, m_tbDelRow})
+        if(b)
+            b->setEnabled(!readOnly);
     /* fresh table → drop the filter / sort / offset from the last one
      * ("Limit rows" and "# of rows" stay as the user left them, like SQLyog) */
     m_where.clear();
@@ -776,7 +783,10 @@ void TableDataView::reload()
                          .arg(to)
                          .arg(m_totalRows)
                          .arg(m_where.isEmpty() ? QString() : QStringLiteral("   [filtered]"))
-                         .arg(m_hasPrimary ? QString() : QStringLiteral("   ⚠ no primary key")));
+                         /* a view never has a primary key: say read-only instead */
+                         .arg(m_readOnly     ? QStringLiteral("   view, read-only")
+                              : m_hasPrimary ? QString()
+                                             : QStringLiteral("   ⚠ no primary key")));
     emit statusMessage(QStringLiteral("%1.%2 — rows %3–%4 of %5")
                            .arg(m_db, m_table)
                            .arg(from)

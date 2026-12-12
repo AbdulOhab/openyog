@@ -313,17 +313,28 @@ public:
         return m_cols.value(s);
     }
 
+    /* a view's rows: shown, never edited (upstream's IsColumnReadOnly() —
+     * a view's columns come from its base tables, not the open object) */
+    void setReadOnly(bool on)
+    {
+        m_readOnly = on;
+    }
+    bool isReadOnly() const
+    {
+        return m_readOnly;
+    }
+
     Qt::ItemFlags flags(const QModelIndex &idx) const override
     {
         Qt::ItemFlags f = QAbstractTableModel::flags(idx);
-        if(idx.isValid() && m_state.value(idx.row()) == Deleted)
+        if(m_readOnly || (idx.isValid() && m_state.value(idx.row()) == Deleted))
             return f & ~Qt::ItemIsEditable;
         return f | Qt::ItemIsEditable;
     }
 
     bool setData(const QModelIndex &idx, const QVariant &value, int role) override
     {
-        if(role != Qt::EditRole || !idx.isValid())
+        if(role != Qt::EditRole || !idx.isValid() || m_readOnly)
             return false;
         stage(idx.row(), idx.column(), value.toString());
         return true;
@@ -339,6 +350,7 @@ private:
     QVector<RowState> m_state;
     QVector<bool> m_blobCols;              /* per-column, from setBlobColumns() */
     QMap<QPair<int, int>, QString> m_expr; /* (r,c) → verbatim SQL expr */
+    bool m_readOnly = false;
 };
 
 /* ---------------- row-select checkbox column ----------------------------- *

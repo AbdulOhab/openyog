@@ -458,7 +458,7 @@ private:
     QHash<QString, QStringList> m_tablesCache; /* completion: other db → its tables */
     void updateCompletions();
     void loadTableData(const QString &db, const QString &table, const QString &physDb,
-                       bool activate);
+                       bool activate, bool readOnly = false); /* readOnly: a view */
     void selectSoleSchema(); /* Postgres: one schema → current, no click needed */
     /* defaultDb() (see public section above): the schema/database to
      * operate on when nothing more specific was selected (no table chosen
