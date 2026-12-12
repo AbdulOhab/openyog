@@ -66,6 +66,11 @@ public:
     QString sqlTruncateTable(const QString &db, const QString &table) override;
     bool supportsLimitOnUpdateDelete() override;
 
+protected:
+    bool ping() override;
+    bool lostServer() override;
+    void swapHandle(IDbConnection *fresh) override;
+
 private:
     bool queryLimitedBytes(const QByteArray &sql, int maxRows, DbResultSet *result,
                            QString *message);

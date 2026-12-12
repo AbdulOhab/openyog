@@ -10,6 +10,7 @@
 #include <QString>
 
 class IDbConnection;
+struct ConnectionParams;
 
 namespace Selftest {
 
@@ -47,5 +48,7 @@ int connManagerTest(int &argc, char **argv);
  * keeps and counts what it should and leaves the connection usable; one
  * (what, passed) per check */
 QList<QPair<QString, bool>> queryLimitedChecks(IDbConnection *c);
+/* a dropped connection opens itself again (IDbConnection::enableReconnect()) */
+QList<QPair<QString, bool>> reconnectChecks(const ConnectionParams &cp);
 
 } // namespace Selftest

@@ -8,6 +8,7 @@
 #include "../ConnectionParams.h"
 
 #include <QByteArray>
+#include <QElapsedTimer>
 #include <QSet>
 #include <QString>
 #include <QStringDecoder>
@@ -241,6 +242,52 @@ public:
         m_tunnel = std::move(tunnel);
     }
 
+    /* ---- a connection the server dropped, opened again ------------------
+     * The server closes a connection left idle past its timeout (MySQL's
+     * wait_timeout, PostgreSQL's idle_session_timeout, a firewall), while
+     * the tree, the grid and the dialogs all keep holding this one object.
+     * Once enabled, a statement after 30 s of quiet, or after one that
+     * lost the server, first pings; when the server is gone, the
+     * connection is opened again with `params` and its handle swapped in,
+     * so every holder keeps working. The statement itself was never sent,
+     * so it simply runs; a statement that failed is never run again (lost
+     * mid-query, it may already have run). `reopened` runs after each
+     * attempt — ok, or the error — to put the session's own state back
+     * (USE, search_path) and to tell the user. The GUI thread's
+     * connections only: the swap is not safe against cancel(). */
+    using ReopenedHook = std::function<void(IDbConnection *conn, bool ok, const QString &error)>;
+    void enableReconnect(const ConnectionParams &params, bool localInfile, ReopenedHook reopened);
+
+protected:
+    /* every path that sends a statement calls this first */
+    void checkLink();
+    /* a round trip that tells whether the server still answers */
+    virtual bool ping()
+    {
+        return true;
+    }
+    /* the last statement failed because the server went away */
+    virtual bool lostServer()
+    {
+        return false;
+    }
+    /* take `fresh`'s live handle and give it this one's dead one, which
+     * deleting `fresh` then closes (the base class swaps the tunnels) */
+    virtual void swapHandle(IDbConnection *fresh)
+    {
+        Q_UNUSED(fresh);
+    }
+
 private:
+    struct Reconnect
+    {
+        ConnectionParams params;
+        bool localInfile = false;
+        ReopenedHook reopened;
+        QElapsedTimer sinceLast; /* since the last statement began */
+        bool inside = false;     /* reopened's own statements don't check again */
+    };
+
     std::shared_ptr<SshTunnel> m_tunnel;
+    std::unique_ptr<Reconnect> m_reconnect;
 };

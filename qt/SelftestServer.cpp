@@ -13,6 +13,9 @@
 
 #include <QApplication>
 #include <QTextStream>
+#include <QThread>
+
+#include <memory>
 
 namespace Selftest {
 
@@ -39,6 +42,46 @@ QList<QPair<QString, bool>> queryLimitedChecks(IDbConnection *c)
                     none.headers.isEmpty()});
     out.append({QStringLiteral("the connection works after a result cut short"),
                 c->query(QStringLiteral("SELECT 1"), &after, nullptr) && after.rows.size() == 1});
+    return out;
+}
+
+/* GitHub #6: a connection the server dropped opens itself again. A second
+ * connection ends the first one's session, as an idle timeout does; the
+ * statement that finds it gone fails, the next one reconnects and runs on
+ * a new session, and the hook hears of it once. */
+QList<QPair<QString, bool>> reconnectChecks(const ConnectionParams &cp)
+{
+    QList<QPair<QString, bool>> out;
+    QString err;
+    std::unique_ptr<IDbConnection> c(dbDriverFor(cp.driverType)->connect(cp, &err));
+    std::unique_ptr<IDbConnection> other(dbDriverFor(cp.driverType)->connect(cp, &err));
+    if(!c || !other) {
+        out.append({QStringLiteral("reconnect: connect twice (%1)").arg(err), false});
+        return out;
+    }
+    int reopened = 0;
+    bool reopenedOk = false;
+    c->enableReconnect(cp, false, [&](IDbConnection *, bool ok, const QString &) {
+        ++reopened;
+        reopenedOk = ok;
+    });
+    const bool pg = cp.driverType == SqlDriverType::Postgres;
+    const QString sessionSql =
+        pg ? QStringLiteral("SELECT pg_backend_pid()") : QStringLiteral("SELECT CONNECTION_ID()");
+    DbResultSet before;
+    c->query(sessionSql, &before, nullptr);
+    const QString session = before.rows.value(0).value(0);
+    other->query(pg ? QStringLiteral("SELECT pg_terminate_backend(%1)").arg(session)
+                    : QStringLiteral("KILL %1").arg(session),
+                 nullptr, nullptr);
+    QThread::msleep(300);                   /* the server closes the socket on its own time */
+    c->query(sessionSql, nullptr, nullptr); /* finds the server gone */
+    DbResultSet after;
+    const bool ran = c->query(sessionSql, &after, nullptr);
+    out.append({QStringLiteral("reconnect: the next statement runs on a new session"),
+                ran && !after.rows.isEmpty() && after.rows.first().value(0) != session});
+    out.append(
+        {QStringLiteral("reconnect: the hook hears of it once"), reopened == 1 && reopenedOk});
     return out;
 }
 
@@ -207,6 +250,8 @@ int pgTest(int &argc, char **argv, const QString &server)
     }
 
     for(const auto &[what, ok] : queryLimitedChecks(c))
+        check(ok, what);
+    for(const auto &[what, ok] : reconnectChecks(cp))
         check(ok, what);
     delete c;
     return fails == 0 ? 0 : 1;
@@ -432,6 +477,10 @@ int schemaTest(int &argc, char **argv, const QString &server)
         allOk = allOk && ok;
         QTextStream(stdout) << "schematest QUERYLIMITED: " << what
                             << (ok ? "  PASS\n" : "  FAIL\n");
+    }
+    for(const auto &[what, ok] : reconnectChecks(cp)) {
+        allOk = allOk && ok;
+        QTextStream(stdout) << "schematest RECONNECT: " << what << (ok ? "  PASS\n" : "  FAIL\n");
     }
     delete c;
     return allOk ? 0 : 1;

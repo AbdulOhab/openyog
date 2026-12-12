@@ -1,5 +1,7 @@
 #include "MySqlConnection.h"
 
+#include <mysql/errmsg.h>
+
 MySqlConnection::MySqlConnection(MYSQL *conn, const QString &host, int port, const QString &user,
                                  const QString &password, bool owns)
     : m_conn(conn), m_owns(owns), m_host(host), m_user(user), m_password(password), m_port(port)
@@ -32,6 +34,7 @@ void MySqlConnection::cancel()
 
 bool MySqlConnection::runBuffered(const QString &sql, DbResultSet *out, QString *error)
 {
+    checkLink();
     const QByteArray utf8 = sql.toUtf8();
     if(mysql_query(m_conn, utf8.constData()) != 0) {
         if(error)
@@ -110,6 +113,7 @@ bool MySqlConnection::queryBytes(const QByteArray &sql, QString *message)
 bool MySqlConnection::queryLimitedBytes(const QByteArray &sql, int maxRows, DbResultSet *result,
                                         QString *message)
 {
+    checkLink();
     DbResultSet local;
     DbResultSet *out = result ? result : &local;
     /* mysql_real_query: the length given, so a dump's raw bytes go as they are */
@@ -163,6 +167,7 @@ bool MySqlConnection::streamQuery(const QString &sql, QString *error,
                                   const std::function<bool(const QVector<QByteArray> &fields,
                                                            const QVector<bool> &isNull)> &onRow)
 {
+    checkLink();
     const QByteArray utf8 = sql.toUtf8();
     if(mysql_query(m_conn, utf8.constData()) != 0) {
         if(error)
@@ -198,6 +203,31 @@ bool MySqlConnection::streamQuery(const QString &sql, QString *error,
     }
     mysql_free_result(res);
     return true;
+}
+
+bool MySqlConnection::ping()
+{
+    return mysql_ping(m_conn) == 0;
+}
+
+/* gone between statements (2006) or during one (2013); MySQL 8's own
+ * "disconnected by the server because of inactivity" (4031) too */
+bool MySqlConnection::lostServer()
+{
+    const unsigned int e = mysql_errno(m_conn);
+    return e == CR_SERVER_GONE_ERROR || e == CR_SERVER_LOST || e == 4031;
+}
+
+/* the address too: through SSH it is the new tunnel's local end, which
+ * cancel()'s KILL QUERY connection has to reach */
+void MySqlConnection::swapHandle(IDbConnection *fresh)
+{
+    auto *o = static_cast<MySqlConnection *>(fresh);
+    std::swap(m_conn, o->m_conn);
+    std::swap(m_host, o->m_host);
+    std::swap(m_port, o->m_port);
+    std::swap(m_user, o->m_user);
+    std::swap(m_password, o->m_password);
 }
 
 QByteArray MySqlConnection::escape(const QByteArray &raw)

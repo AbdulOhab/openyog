@@ -108,7 +108,7 @@ add_executable(openyog
     qt/openyog.qrc
     "${CMAKE_CURRENT_BINARY_DIR}/bitmaps.qrc"
     qt/db/IDbDriver.h
-    qt/db/IDbConnection.h
+    qt/db/IDbConnection.h      qt/db/IDbConnection.cpp
     qt/db/DbDriverRegistry.h   qt/db/DbDriverRegistry.cpp
     qt/db/MySqlDriver.h        qt/db/MySqlDriver.cpp
     qt/db/MySqlConnection.h    qt/db/MySqlConnection.cpp

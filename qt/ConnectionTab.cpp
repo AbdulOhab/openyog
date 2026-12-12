@@ -507,6 +507,7 @@ ConnectionTab::ConnectionTab(const ConnectionParams &params, QWidget *parent)
             m_messages->setPlainText(QStringLiteral("Connection failed: ") + error);
             return;
         }
+        enableReconnect(m_conn, m_params, /*localInfile=*/true);
     }
 
     /* Connect dialog's "Keep-Alive Interval": a periodic no-op query on the
@@ -722,6 +723,7 @@ IDbConnection *ConnectionTab::connectionFor(const QString &database, QString *er
         return cached;
     IDbConnection *c = dbDriverFor(m_params.driverType)->connect(paramsFor(database), error);
     if(c) {
+        enableReconnect(c, paramsFor(database), /*localInfile=*/false);
         m_sideConnections.insert(database, c);
         /* a connection the user can't see opened — the status bar's
          * "Connections: N" counts live connections, so say it changed
@@ -730,6 +732,50 @@ IDbConnection *ConnectionTab::connectionFor(const QString &database, QString *er
         updateActiveConnectionLabel();
     }
     return c;
+}
+
+void ConnectionTab::enableReconnect(IDbConnection *c, const ConnectionParams &params,
+                                    bool localInfile)
+{
+    if(params.driverType == SqlDriverType::Sqlite)
+        return; /* a local file: no server to drop it */
+    ConnectionParams p = params;
+    /* MySQL's database is only a USE, which useDatabase() changes — open
+     * without one (so a database dropped since can't fail it) and let
+     * connectionReopened() USE the current one. A PostgreSQL connection's
+     * database is its own for life. */
+    if(p.driverType == SqlDriverType::Mysql)
+        p.database.clear();
+    c->enableReconnect(p, localInfile, [this](IDbConnection *conn, bool ok, const QString &error) {
+        connectionReopened(conn, ok, error);
+    });
+}
+
+void ConnectionTab::connectionReopened(IDbConnection *c, bool ok, const QString &error)
+{
+    const QString server = QStringLiteral("%1:%2").arg(m_params.host).arg(m_params.port);
+    if(!ok) {
+        m_messages->appendPlainText(
+            QStringLiteral("The connection to %1 was lost, and opening it again failed: %2\n"
+                           "Close this tab and connect again once the server can be reached.")
+                .arg(server, error.trimmed()));
+        m_resultTabs->setCurrentWidget(m_messages);
+        return;
+    }
+    /* the side connections (other PostgreSQL databases) keep no state */
+    if(c == m_conn) {
+        if(m_params.driverType == SqlDriverType::Postgres) {
+            if(!m_currentSchema.isEmpty())
+                c->query(
+                    QStringLiteral("SET search_path TO %1").arg(c->quoteIdent(m_currentSchema)),
+                    nullptr, nullptr);
+        } else if(!m_params.database.isEmpty()) {
+            c->query(QStringLiteral("USE %1").arg(c->quoteIdent(m_params.database)), nullptr,
+                     nullptr);
+        }
+    }
+    m_messages->appendPlainText(
+        QStringLiteral("The server had closed the connection to %1; reconnected.").arg(server));
 }
 
 namespace {

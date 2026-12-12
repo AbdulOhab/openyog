@@ -31,6 +31,28 @@ PostgresConnection::~PostgresConnection()
         PQfinish(m_conn);
 }
 
+/* an empty query: answered even inside a failed transaction, which
+ * SELECT 1 would be refused in, so only a dead link reads as dead */
+bool PostgresConnection::ping()
+{
+    PQclear(PQexec(m_conn, ""));
+    return PQstatus(m_conn) == CONNECTION_OK;
+}
+
+bool PostgresConnection::lostServer()
+{
+    return PQstatus(m_conn) == CONNECTION_BAD;
+}
+
+/* each handle's notices go to the object that now holds it */
+void PostgresConnection::swapHandle(IDbConnection *fresh)
+{
+    auto *o = static_cast<PostgresConnection *>(fresh);
+    std::swap(m_conn, o->m_conn);
+    PQsetNoticeReceiver(m_conn, &PostgresConnection::onNotice, this);
+    PQsetNoticeReceiver(o->m_conn, &PostgresConnection::onNotice, o);
+}
+
 void PostgresConnection::cancel()
 {
     /* PQgetCancel()/PQcancel() are libpq's own documented thread-safe cancel
@@ -51,6 +73,7 @@ void PostgresConnection::cancel()
 
 bool PostgresConnection::runBuffered(const QString &sql, DbResultSet *out, QString *error)
 {
+    checkLink();
     const QByteArray utf8 = sql.toUtf8();
     PGresult *res = PQexec(m_conn, utf8.constData());
     const ExecStatusType st = PQresultStatus(res);
@@ -103,6 +126,7 @@ bool PostgresConnection::query(const QString &sql, DbResultSet *result, QString 
 bool PostgresConnection::queryLimited(const QString &sql, int maxRows, DbResultSet *result,
                                       QString *message)
 {
+    checkLink();
     DbResultSet local;
     DbResultSet *out = result ? result : &local;
     const QByteArray utf8 = sql.toUtf8();
@@ -163,6 +187,7 @@ bool PostgresConnection::streamQuery(
     const std::function<bool(const QVector<QByteArray> &fields, const QVector<bool> &isNull)>
         &onRow)
 {
+    checkLink();
     const QByteArray utf8 = sql.toUtf8();
     if(!PQsendQuery(m_conn, utf8.constData())) {
         if(error)

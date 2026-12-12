@@ -81,6 +81,11 @@ public:
     bool supportsLimitOnUpdateDelete() override;
     QStringList takeNotices() override;
 
+protected:
+    bool ping() override;
+    bool lostServer() override;
+    void swapHandle(IDbConnection *fresh) override;
+
 private:
     /* runs `sql`, buffers rows into `out` (may be null for DDL/DML); tracks
      * affected-row count from PQcmdTuples() for affectedRows() to read back

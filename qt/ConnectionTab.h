@@ -459,6 +459,11 @@ private:
     void updateCompletions();
     void loadTableData(const QString &db, const QString &table, const QString &physDb,
                        bool activate, bool readOnly = false); /* readOnly: a view */
+    /* a MySQL/PostgreSQL connection opens itself again once the server has
+     * dropped it (IDbConnection::enableReconnect()); then connectionReopened()
+     * puts back this tab's USE / search_path on it and says so in Messages */
+    void enableReconnect(IDbConnection *c, const ConnectionParams &params, bool localInfile);
+    void connectionReopened(IDbConnection *c, bool ok, const QString &error);
     void selectSoleSchema(); /* Postgres: one schema → current, no click needed */
     /* defaultDb() (see public section above): the schema/database to
      * operate on when nothing more specific was selected (no table chosen
