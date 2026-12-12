@@ -5,6 +5,7 @@
 #include "ObjectBrowser.h"
 #include "RecentFiles.h"
 #include "TableDataView.h"
+#include "FontSettings.h"
 
 #include "CreateTableDialog.h"
 #include "ExportDialog.h"
@@ -1738,6 +1739,7 @@ void ConnectionTab::addResultGrid(const QueryResult &r, const QString &title)
     proxy->setSourceModel(model);
 
     auto *grid = new QTableView(this);
+    FontSettings::adoptDataGrid(grid);
     grid->setModel(proxy);
     /* nothing sorted until the user clicks a header: setSortingEnabled()
      * sorts by the header's indicator right away, and its default (column 0,

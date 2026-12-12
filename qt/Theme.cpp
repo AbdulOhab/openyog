@@ -1,4 +1,5 @@
 #include "Theme.h"
+#include "FontSettings.h"
 
 #include "CommonHelper.h" /* port shim: wyString */
 #include "wyIni.h"
@@ -20,6 +21,7 @@
  *   QTabWidget#editorTabs        Query/History    — white strip
  *   QTabWidget#resultTabs        Messages/Data/…  — solid blue strip
  *   QTabWidget#connectDialogTabs ConnectionDialog's driver tabs — same as #connTabs
+ *   QTabWidget#preferencesTabs   Preferences' General/Fonts — as #connectDialogTabs
  *   QFrame#limitStrip     bottom LIMIT combo row — solid blue          */
 
 namespace {
@@ -69,7 +71,8 @@ QTabWidget#connTabs > QTabBar::tab:selected { background: #FFFFFF;
  * lines up with no selected-state color at all, so which tab was active
  * (or that these were clickable tabs rather than plain text) wasn't
  * visible on the light theme */
-QTabWidget#connectDialogTabs > QTabBar { background: #FFFFFF; qproperty-drawBase: 0;
+QTabWidget#connectDialogTabs > QTabBar,
+QTabWidget#preferencesTabs > QTabBar { background: #FFFFFF; qproperty-drawBase: 0;
     border-bottom: 2px solid #3B7DBB; }
 /* no margin-right between tabs: with one, the 2px gap next to a *selected*
  * tab (fill #FFFFFF, same as the tab bar's own background) had no color
@@ -78,11 +81,14 @@ QTabWidget#connectDialogTabs > QTabBar { background: #FFFFFF; qproperty-drawBase
  * oversized blank patch next to whichever tab was selected, even though
  * every gap was the same 2px. Butting the 1px borders together instead
  * always leaves a visible seam, selected or not. */
-QTabWidget#connectDialogTabs > QTabBar::tab { background: #F0F0F0; color: #3B7DBB;
+QTabWidget#connectDialogTabs > QTabBar::tab,
+QTabWidget#preferencesTabs > QTabBar::tab { background: #F0F0F0; color: #3B7DBB;
     border: 1px solid #C8C8C8; border-bottom: 0; border-right: 0;
     padding: 3px 10px; }
-QTabWidget#connectDialogTabs > QTabBar::tab:last { border-right: 1px solid #C8C8C8; }
-QTabWidget#connectDialogTabs > QTabBar::tab:selected { background: #FFFFFF;
+QTabWidget#connectDialogTabs > QTabBar::tab:last,
+QTabWidget#preferencesTabs > QTabBar::tab:last { border-right: 1px solid #C8C8C8; }
+QTabWidget#connectDialogTabs > QTabBar::tab:selected,
+QTabWidget#preferencesTabs > QTabBar::tab:selected { background: #FFFFFF;
     color: #1E1E1E; font-weight: bold; }
 
 /* editor tabs (Query N / History) — white strip */
@@ -310,7 +316,8 @@ void Theme::apply(QApplication &app, const QString &theme)
         app.setPalette(p);
         app.setStyleSheet(QString::fromUtf8(kTwilightTabSheet) +
                           menuSheet("#E9ECEE", "#7A869C", "#E5C365", "#293955") +
-                          checkBoxSheet("#7A869C", "#212E44", "#3A5278", "#4A5A78", "#293955"));
+                          checkBoxSheet("#7A869C", "#212E44", "#3A5278", "#4A5A78", "#293955") +
+                          FontSettings::styleSheet());
     } else if(theme == QStringLiteral("dark")) {
         QPalette p;
         const QColor window(0x2B, 0x2B, 0x2B), base(0x1E, 0x1E, 0x1E), text(0xD4, 0xD4, 0xD4),
@@ -333,7 +340,8 @@ void Theme::apply(QApplication &app, const QString &theme)
         app.setPalette(p);
         app.setStyleSheet(QString::fromUtf8(kDarkTabSheet) +
                           menuSheet("#D4D4D4", "#808080", "#2A5D9F", "#FFFFFF") +
-                          checkBoxSheet("#8A8A8A", "#1E1E1E", "#2A5D9F", "#505050", "#2B2B2B"));
+                          checkBoxSheet("#8A8A8A", "#1E1E1E", "#2A5D9F", "#505050", "#2B2B2B") +
+                          FontSettings::styleSheet());
     } else {
         /* explicit light palette — never derive from the system style, which
          * may itself be dark (that's the "toggle stays dark" bug) */
@@ -358,6 +366,8 @@ void Theme::apply(QApplication &app, const QString &theme)
         app.setPalette(p);
         app.setStyleSheet(QString::fromUtf8(kLightSheet) +
                           menuSheet("#424242", "#A2A2A2", "#89BCED", "#1E1E1E") +
-                          checkBoxSheet("#7F7F7F", "#FFFFFF", "#3B7DBB", "#BDBDBD", "#F0F0F0"));
+                          checkBoxSheet("#7F7F7F", "#FFFFFF", "#3B7DBB", "#BDBDBD", "#F0F0F0") +
+                          FontSettings::styleSheet());
     }
+    FontSettings::applyAppFont(app);
 }

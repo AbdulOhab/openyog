@@ -368,7 +368,10 @@ void SqlEditor::keyPressEvent(QKeyEvent *event)
 
 void SqlEditor::changeEvent(QEvent *event)
 {
-    if(event->type() == QEvent::ApplicationPaletteChange || event->type() == QEvent::PaletteChange)
+    /* FontChange: Preferences > Fonts reaches the editor through the
+     * stylesheet, and the lexer's styles copy the widget's font */
+    if(event->type() == QEvent::ApplicationPaletteChange ||
+       event->type() == QEvent::PaletteChange || event->type() == QEvent::FontChange)
         reskin();
     QsciScintilla::changeEvent(event);
 }

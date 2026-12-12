@@ -1,5 +1,6 @@
 #include "ObjectBrowser.h"
 #include "Icons.h"
+#include "FontSettings.h"
 #include "db/IDbConnection.h"
 
 #include "CommonHelper.h" /* port shim: wyString */
@@ -143,6 +144,7 @@ ObjectBrowser::ObjectBrowser(QWidget *parent) : QWidget(parent)
     connect(m_filter, &QLineEdit::textChanged, this, &ObjectBrowser::applyFilter);
 
     m_tree = new QTreeWidget(this);
+    m_tree->setObjectName(QLatin1String(FontSettings::kBrowserTreeName)); /* its font */
     m_tree->setHeaderHidden(true);
     m_tree->setIndentation(14);         /* spec §4 */
     m_tree->setIconSize(QSize(16, 16)); /* spec §4: 16x16 image list */

@@ -3,6 +3,7 @@
 #include "FormView.h"
 #include "ExportDialog.h"
 #include "Icons.h"
+#include "FontSettings.h"
 #include "db/IDbConnection.h"
 
 #include <QAbstractButton>
@@ -288,6 +289,7 @@ TableDataView::TableDataView(QWidget *parent) : QWidget(parent)
 
     m_model = new TableDataModel(this);
     m_grid = new QTableView(this);
+    FontSettings::adoptDataGrid(m_grid);
     m_grid->setModel(m_model);
     m_grid->setAlternatingRowColors(true);
     m_grid->setContextMenuPolicy(Qt::CustomContextMenu);

@@ -12,6 +12,7 @@
 #include "ObjectBrowser.h"
 #include "SessionStore.h"
 #include "Theme.h"
+#include "FontSettings.h"
 
 #include <QAction>
 #include <QApplication>
@@ -20,7 +21,10 @@
 #include <QComboBox>
 #include <QDialog>
 #include <QDialogButtonBox>
+#include <QFontDialog>
 #include <QFormLayout>
+#include <QGridLayout>
+#include <QGroupBox>
 #include <QIcon>
 #include <QMenu>
 #include <QMenuBar>
@@ -34,6 +38,7 @@
 #include <QLineEdit>
 #include <QCheckBox>
 #include <QSpinBox>
+#include <QTabWidget>
 #include <QMessageBox>
 #include <QPushButton>
 #include <QFrame>
@@ -281,22 +286,94 @@ void MainWindow::buildToolsMenu()
                 colorBtn->setText(c.name());
             }
         });
-        auto *form = new QFormLayout;
+        /* tabs, as upstream's Preferences (src/PreferenceBase.cpp): General,
+         * and the fonts on a page of their own */
+        auto *tabs = new QTabWidget(&dlg);
+        tabs->setObjectName(QStringLiteral("preferencesTabs")); /* Theme.cpp styling */
+        auto *generalPage = new QWidget(tabs);
+        auto *form = new QFormLayout(generalPage);
         form->addRow(QStringLiteral("Theme"), themeCombo);
         form->addRow(QStringLiteral("Query timeout (seconds)"), timeoutSpin);
         form->addRow(QStringLiteral("Rows kept from a result"), rowsSpin);
         form->addRow(QStringLiteral("Object browser selection color"), colorBtn);
         form->addRow(QString(), dblClickBox);
         form->addRow(QString(), restoreBox);
+
+        /* GitHub #7, upstream's Preferences > Editor > Fonts: Change… picks
+         * one, Default goes back to OpenYog's own; written on OK */
+        struct FontChoice
+        {
+            FontSettings::Target target;
+            QString label;
+            bool set;
+            QFont font;
+            QLabel *shown = nullptr;
+        };
+        QList<FontChoice> fonts = {
+            {FontSettings::App, QStringLiteral("Application"), false, {}},
+            {FontSettings::Editor, QStringLiteral("SQL editor"), false, {}},
+            {FontSettings::Browser, QStringLiteral("Object Browser"), false, {}},
+            {FontSettings::Grid, QStringLiteral("Data grids"), false, {}},
+        };
+        auto *fontsPage = new QWidget(tabs);
+        auto *fontBox = new QGroupBox(QStringLiteral("Fonts"), fontsPage);
+        auto *fontGrid = new QGridLayout(fontBox);
+        for(int i = 0; i < fonts.size(); ++i) {
+            FontChoice &fc = fonts[i];
+            fc.set = FontSettings::isSet(fc.target);
+            fc.font = FontSettings::font(fc.target);
+            fc.shown = new QLabel(fontBox);
+            const auto show = [&fc] {
+                fc.shown->setText(fc.set ? FontSettings::describe(fc.font)
+                                         : QStringLiteral("(default)"));
+            };
+            show();
+            auto *change = new QPushButton(QStringLiteral("Change…"), fontBox);
+            auto *byDefault = new QPushButton(QStringLiteral("Default"), fontBox);
+            connect(change, &QPushButton::clicked, &dlg, [&dlg, &fc, show] {
+                bool ok = false;
+                const QFont f = QFontDialog::getFont(&ok, fc.font, &dlg, fc.label);
+                if(ok) {
+                    fc.font = f;
+                    fc.set = true;
+                    show();
+                }
+            });
+            connect(byDefault, &QPushButton::clicked, &dlg, [&fc, show] {
+                fc.set = false;
+                show();
+            });
+            auto *name = new QLabel(fc.label, fontBox);
+            if(fc.target == FontSettings::Grid)
+                name->setToolTip(QStringLiteral("Table Data and the query results"));
+            fontGrid->addWidget(name, i, 0);
+            fontGrid->addWidget(fc.shown, i, 1);
+            fontGrid->addWidget(change, i, 2);
+            fontGrid->addWidget(byDefault, i, 3);
+        }
+        fontGrid->setColumnStretch(1, 1);
+        auto *fontsLay = new QVBoxLayout(fontsPage);
+        fontsLay->addWidget(fontBox);
+        fontsLay->addStretch(1);
+        tabs->addTab(generalPage, QStringLiteral("General"));
+        tabs->addTab(fontsPage, QStringLiteral("Fonts"));
+
         auto *buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, &dlg);
         connect(buttons, &QDialogButtonBox::accepted, &dlg, &QDialog::accept);
         connect(buttons, &QDialogButtonBox::rejected, &dlg, &QDialog::reject);
         auto *lay = new QVBoxLayout(&dlg);
-        lay->addLayout(form);
+        lay->addWidget(tabs);
         lay->addWidget(buttons);
         if(dlg.exec() != QDialog::Accepted)
             return;
 
+        for(const FontChoice &fc : std::as_const(fonts)) {
+            if(fc.set)
+                FontSettings::save(fc.target, fc.font);
+            else
+                FontSettings::reset(fc.target);
+        }
+        /* Theme::apply() below carries the fonts to every open window */
         const QString theme = themeCombo->currentText();
         Theme::save(theme);
         Theme::apply(*qApp, theme);
