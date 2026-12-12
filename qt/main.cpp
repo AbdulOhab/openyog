@@ -72,6 +72,7 @@
 #include <memory>
 
 #ifdef Q_OS_WIN
+#include <QFontDatabase>
 #include <cstdio>
 #include <windows.h>
 
@@ -503,6 +504,13 @@ int main(int argc, char *argv[])
         qputenv("QT_QPA_PLATFORM", "offscreen");
 
     QApplication app(argc, argv);
+#ifdef Q_OS_WIN
+    /* Bengali from one whole font: Qt's own fallback takes each character from
+     * the first font that has it, and a font with part of Bengali splits a
+     * consonant from its vowel sign (drawn on a dotted circle) */
+    QFontDatabase::addApplicationFallbackFontFamily(QChar::Script_Bengali,
+                                                    QStringLiteral("Nirmala UI"));
+#endif
     /* Several Linux desktop styles (GTK among them — the platform theme
      * plugin mirrors the desktop's "gtk-menu-images" setting) default this
      * to true, which silently blanks every QAction::setIcon() in a QMenu
