@@ -14,6 +14,8 @@
  *   openyog --fmtsql="SELECT …"                        print the formatted SQL, exit
  *   openyog --comptest                                 autocomplete self-check
  *   openyog --connmanagertest                          connection manager's saved list
+ *   openyog --sqliteschemanodetest=FILE.sqlite | --schemanodetest=h:p:u:pw:db |
+ *           --pgschemanodetest=h:p:u:pw:db     the tree's Columns / Indexes nodes
  *   openyog --sqlitetest=FILE.sqlite                   SQLite driver shape self-check
  *   openyog --pgtest=host:port:user:pw:db              PostgreSQL driver shape self-check
  *   openyog --mongotest=host:port:user:pw              MongoDB client and notation self-check
@@ -333,6 +335,16 @@ int main(int argc, char *argv[])
             return Selftest::pgTest(argc, argv, a.mid(QStringLiteral("--pgtest=").size()));
         if(a.startsWith(QStringLiteral("--mongotest=")))
             return Selftest::mongoTest(a.mid(QStringLiteral("--mongotest=").size()));
+        if(a.startsWith(QStringLiteral("--sqliteschemanodetest=")))
+            return Selftest::schemaNodeTest(
+                argc, argv, SqlDriverType::Sqlite,
+                a.mid(QStringLiteral("--sqliteschemanodetest=").size()));
+        if(a.startsWith(QStringLiteral("--schemanodetest=")))
+            return Selftest::schemaNodeTest(argc, argv, SqlDriverType::Mysql,
+                                            a.mid(QStringLiteral("--schemanodetest=").size()));
+        if(a.startsWith(QStringLiteral("--pgschemanodetest=")))
+            return Selftest::schemaNodeTest(argc, argv, SqlDriverType::Postgres,
+                                            a.mid(QStringLiteral("--pgschemanodetest=").size()));
         if(a.startsWith(QStringLiteral("--pgschematest=")))
             return Selftest::pgSchemaTest(argc, argv,
                                           a.mid(QStringLiteral("--pgschematest=").size()));

@@ -5,6 +5,8 @@
  * flags that drive a running MainWindow stay in main.cpp. */
 #pragma once
 
+#include "ConnectionParams.h"
+
 #include <QList>
 #include <QPair>
 #include <QString>
@@ -43,6 +45,9 @@ int filterTest();
 int keychainTest(int &argc, char **argv);
 int compTest(int &argc, char **argv);
 int connManagerTest(int &argc, char **argv);
+/* the tree's Columns / Indexes nodes on a scratch table (SQLite file, or a
+ * MySQL / PostgreSQL server as host:port:user:pw:db) */
+int schemaNodeTest(int &argc, char **argv, SqlDriverType driver, const QString &target);
 
 /* the driver selftests' shared part (SelftestServer.cpp): queryLimited()
  * keeps and counts what it should and leaves the connection usable; one

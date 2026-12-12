@@ -377,6 +377,29 @@ void MainWindow::alterTable()
     tab->promptAlterTable(info[0], info[1]);
 }
 
+void MainWindow::processF4()
+{
+    auto *tab = currentTab();
+    const ObjectBrowser::SchemaNode node =
+        tab ? tab->selectedSchemaNode() : ObjectBrowser::SchemaNode();
+    if(node.kind == ObjectBrowser::SchemaNode::IndexesFolder ||
+       node.kind == ObjectBrowser::SchemaNode::Index)
+        tab->promptCreateIndex(node.db, node.table);
+    else
+        createTable();
+}
+
+void MainWindow::processF6()
+{
+    auto *tab = currentTab();
+    const ObjectBrowser::SchemaNode node =
+        tab ? tab->selectedSchemaNode() : ObjectBrowser::SchemaNode();
+    if(node.kind == ObjectBrowser::SchemaNode::Index)
+        tab->promptEditIndex(node.db, node.table, node.name);
+    else if(node.kind != ObjectBrowser::SchemaNode::IndexesFolder) /* Edit Index is off there */
+        alterTable();
+}
+
 void MainWindow::dumpDatabase(const QString &database)
 {
     if(auto *tab = currentTab())

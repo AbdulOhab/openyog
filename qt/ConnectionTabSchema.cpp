@@ -398,48 +398,103 @@ void ConnectionTab::promptDropColumn(const QString &database, const QString &tab
         QStringLiteral("Column to drop from %1:").arg(qualified), cols, 0, false, &ok);
     if(!ok || col.isEmpty())
         return;
-    if(QMessageBox::question(this, QStringLiteral("Drop Column"),
-                             QStringLiteral("Drop column `%1` from %2? This cannot be undone.")
-                                 .arg(col, qualified)) != QMessageBox::Yes)
-        return;
-    execDdl(
-        QStringLiteral("ALTER TABLE %1 DROP COLUMN %2").arg(qualified, m_conn->quoteIdent(col)));
+    dropColumn(db, table, col);
 }
 
+void ConnectionTab::dropColumn(const QString &database, const QString &table, const QString &column)
+{
+    if(!m_conn || table.isEmpty() || column.isEmpty())
+        return;
+    const QString db = database.isEmpty() ? defaultDb() : database;
+    const QString qualified = m_conn->qualify(db, table);
+    if(QMessageBox::question(this, QStringLiteral("Drop Column"),
+                             QStringLiteral("Drop column `%1` from %2? This cannot be undone.")
+                                 .arg(column, qualified),
+                             QMessageBox::Yes | QMessageBox::No,
+                             QMessageBox::No) != QMessageBox::Yes)
+        return;
+    execDdl(
+        QStringLiteral("ALTER TABLE %1 DROP COLUMN %2").arg(qualified, m_conn->quoteIdent(column)));
+}
+
+namespace {
+/* a table's indexes as Manage Indexes lists them, each with what dropping
+ * it takes: on PostgreSQL the UNIQUE / PRIMARY KEY constraint it belongs to
+ * (DROP INDEX refuses those), on SQLite whether it's a constraint's own
+ * sqlite_autoindex_ one, which nothing short of rebuilding the table drops */
+QList<IndexDialog::IndexDef> readIndexes(IDbConnection *c, const QString &db, const QString &table)
+{
+    QList<IndexDialog::IndexDef> out;
+    /* canonical SHOW INDEX shape: Non_unique(1) Key_name(2) Column_name(4) */
+    for(const QStringList &row : c->listIndexes(db, table).rows) {
+        const QString name = row.value(2);
+        if(out.isEmpty() || out.last().name != name) {
+            IndexDialog::IndexDef ix;
+            ix.name = name;
+            ix.unique = row.value(1) == QStringLiteral("0");
+            ix.primary = name == QStringLiteral("PRIMARY");
+            out << ix;
+        }
+        out.last().columns << row.value(4);
+    }
+    const auto lit = [c](const QString &v) { return QString::fromUtf8(c->escape(v.toUtf8())); };
+    if(c->driverType() == SqlDriverType::Postgres) {
+        /* listIndexes() names the primary key's index PRIMARY */
+        DbResultSet rs;
+        c->query(QStringLiteral("SELECT CASE WHEN con.contype = 'p' THEN 'PRIMARY' "
+                                "ELSE i.relname END, con.conname "
+                                "FROM pg_constraint con "
+                                "JOIN pg_class i ON i.oid = con.conindid "
+                                "JOIN pg_class t ON t.oid = con.conrelid "
+                                "JOIN pg_namespace n ON n.oid = t.relnamespace "
+                                "WHERE n.nspname = '%1' AND t.relname = '%2' "
+                                "AND con.contype IN ('p', 'u', 'x')")
+                     .arg(lit(db.isEmpty() ? QStringLiteral("public") : db), lit(table)),
+                 &rs, nullptr);
+        for(const QStringList &row : rs.rows)
+            for(IndexDialog::IndexDef &ix : out)
+                if(ix.name == row.value(0))
+                    ix.constraint = row.value(1);
+    } else if(c->driverType() == SqlDriverType::Sqlite) {
+        for(IndexDialog::IndexDef &ix : out)
+            ix.fixed = ix.name.startsWith(QStringLiteral("sqlite_autoindex_"));
+    }
+    return out;
+}
+} // namespace
+
 void ConnectionTab::promptManageIndexes(const QString &database, const QString &table)
+{
+    manageIndexes(database, table, false, QString());
+}
+
+void ConnectionTab::promptCreateIndex(const QString &database, const QString &table)
+{
+    manageIndexes(database, table, true, QString());
+}
+
+void ConnectionTab::promptEditIndex(const QString &database, const QString &table,
+                                    const QString &index)
+{
+    manageIndexes(database, table, false, index);
+}
+
+void ConnectionTab::manageIndexes(const QString &database, const QString &table, bool createNew,
+                                  const QString &editIndex)
 {
     if(!m_conn || table.isEmpty())
         return;
     const QString db = database.isEmpty() ? defaultDb() : database;
 
-    QList<IndexDialog::IndexDef> indexes;
-    const auto findIx = [&](const QString &n) -> IndexDialog::IndexDef * {
-        for(auto &ix : indexes)
-            if(ix.name == n)
-                return &ix;
-        return nullptr;
-    };
-    /* canonical SHOW INDEX shape: Non_unique(1) Key_name(2) Column_name(4) */
-    for(const QStringList &row : m_conn->listIndexes(db, table).rows) {
-        const QString name = row.value(2);
-        const QString col = row.value(4);
-        IndexDialog::IndexDef *ix = findIx(name);
-        if(!ix) {
-            IndexDialog::IndexDef nd;
-            nd.name = name;
-            nd.unique = row.value(1) == QStringLiteral("0");
-            nd.primary = name == QStringLiteral("PRIMARY");
-            indexes << nd;
-            ix = &indexes.last();
-        }
-        ix->columns << col;
-    }
-
     QStringList cols;
     for(const QStringList &row : m_conn->listColumns(db, table).rows)
         cols << row.value(0);
 
-    IndexDialog dlg(db, table, indexes, cols, this, m_params.driverType);
+    IndexDialog dlg(db, table, readIndexes(m_conn, db, table), cols, this, m_params.driverType);
+    if(createNew)
+        dlg.startNewIndex();
+    else if(!editIndex.isEmpty())
+        dlg.editIndex(editIndex);
     if(dlg.exec() != QDialog::Accepted)
         return;
     const QString sql = dlg.buildSql();
@@ -449,6 +504,63 @@ void ConnectionTab::promptManageIndexes(const QString &database, const QString &
         return;
     }
     execDdl(sql);
+}
+
+/* upstream's tree Drop Index (CQueryObject::DropIndex): asks, then drops the
+ * one index — MySQL's PRIMARY by DROP PRIMARY KEY, a PostgreSQL
+ * constraint's index by dropping the constraint */
+void ConnectionTab::promptDropIndex(const QString &database, const QString &table,
+                                    const QString &index)
+{
+    if(!m_conn || table.isEmpty() || index.isEmpty())
+        return;
+    const QString db = database.isEmpty() ? defaultDb() : database;
+    const QString qualified = m_conn->qualify(db, table);
+    IndexDialog::IndexDef ix;
+    bool found = false;
+    for(const IndexDialog::IndexDef &each : readIndexes(m_conn, db, table))
+        if(each.name == index) {
+            ix = each;
+            found = true;
+        }
+    if(!found) {
+        QMessageBox::information(
+            this, QStringLiteral("Drop Index"),
+            QStringLiteral("%1 has no index `%2` any more.").arg(qualified, index));
+        return;
+    }
+    const SqlDriverType drv = m_params.driverType;
+    if(drv == SqlDriverType::Sqlite && (ix.primary || ix.fixed)) {
+        QMessageBox::information(
+            this, QStringLiteral("Drop Index"),
+            QStringLiteral("SQLite can't drop `%1`: it belongs to the table's PRIMARY KEY or a "
+                           "UNIQUE constraint. Change the table in Alter Table (F6).")
+                .arg(index));
+        return;
+    }
+    if(QMessageBox::question(this, QStringLiteral("Drop Index"),
+                             QStringLiteral("Do you really want to drop the index `%1` from %2?")
+                                 .arg(index, qualified),
+                             QMessageBox::Yes | QMessageBox::No,
+                             QMessageBox::No) != QMessageBox::Yes)
+        return;
+    QString sql;
+    if(drv == SqlDriverType::Mysql)
+        sql = QStringLiteral("ALTER TABLE %1 %2")
+                  .arg(qualified,
+                       ix.primary ? QStringLiteral("DROP PRIMARY KEY")
+                                  : QStringLiteral("DROP INDEX %1").arg(m_conn->quoteIdent(index)));
+    else if(!ix.constraint.isEmpty())
+        sql = QStringLiteral("ALTER TABLE %1 DROP CONSTRAINT %2")
+                  .arg(qualified, m_conn->quoteIdent(ix.constraint));
+    else
+        sql = QStringLiteral("DROP INDEX %1").arg(m_conn->qualify(db, index));
+    execDdl(sql);
+}
+
+ObjectBrowser::SchemaNode ConnectionTab::selectedSchemaNode() const
+{
+    return m_browser->currentSchemaNode();
 }
 
 void ConnectionTab::promptManageForeignKeys(const QString &database, const QString &table)

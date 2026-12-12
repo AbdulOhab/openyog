@@ -23,6 +23,8 @@
 #include <QDialogButtonBox>
 #include <QFontDialog>
 #include <QFormLayout>
+#include <QHash>
+#include <QSet>
 #include <QGridLayout>
 #include <QGroupBox>
 #include <QIcon>
@@ -775,23 +777,33 @@ void MainWindow::buildToolbarAndStatusBar()
     /* Menu actions carry their shortcut as a "\t<keys>" hint in the text, which
      * only *displays* the accelerator. Turn each hint into a real QKeySequence
      * so the keys actually work. (Actions that already called setShortcut, or
-     * whose hint isn't a parseable sequence, are left alone.) */
-    std::function<void(const QList<QAction *> &)> wireShortcuts =
-        [&](const QList<QAction *> &actions) {
+     * whose hint isn't a parseable sequence, are left alone.) A key that more
+     * than one item shows — F4, F6, Del, Shift+Del, as upstream's menus have
+     * them — means what the tree's node calls for (processF4/F6, the tree's
+     * own Del), not either item: bound to both, Qt ran neither. */
+    std::function<void(const QList<QAction *> &, const std::function<void(QAction *)> &)> walk =
+        [&](const QList<QAction *> &actions, const std::function<void(QAction *)> &fn) {
             for(QAction *a : actions) {
-                if(a->menu()) {
-                    wireShortcuts(a->menu()->actions());
-                    continue;
-                }
-                const int tab = a->text().indexOf(QLatin1Char('\t'));
-                if(tab < 0 || !a->shortcut().isEmpty())
-                    continue;
-                const QKeySequence ks(a->text().mid(tab + 1).trimmed());
-                if(!ks.isEmpty())
-                    a->setShortcut(ks);
+                if(a->menu())
+                    walk(a->menu()->actions(), fn);
+                else
+                    fn(a);
             }
         };
-    wireShortcuts(menuBar()->actions());
+    const auto hint = [](QAction *a) {
+        const int tab = a->text().indexOf(QLatin1Char('\t'));
+        return tab < 0 ? QKeySequence() : QKeySequence(a->text().mid(tab + 1).trimmed());
+    };
+    QHash<QString, QSet<QAction *>> shown; /* one action in two menus is one item */
+    walk(menuBar()->actions(), [&](QAction *a) {
+        if(const QKeySequence ks = hint(a); !ks.isEmpty())
+            shown[ks.toString()].insert(a);
+    });
+    walk(menuBar()->actions(), [&](QAction *a) {
+        const QKeySequence ks = hint(a);
+        if(!ks.isEmpty() && a->shortcut().isEmpty() && shown.value(ks.toString()).size() == 1)
+            a->setShortcut(ks);
+    });
 
     /* The bundled toolbar bitmaps are 16px-only and Qt never upscales an icon
      * past its largest pixmap, so the 18px buttons would just centre a tiny

@@ -11,6 +11,7 @@
 #include <QDir>
 #include <QMenu>
 #include <QMouseEvent>
+#include <QShortcut>
 #include <QStandardPaths>
 #include <QTimer>
 #include <QScrollBar>
@@ -74,6 +75,9 @@ constexpr int KPgDatabase = 1006;
  * rather than folded into UserRole+1 ("extra") since KDatabase/KFolder/
  * KTable already use that slot for the schema name / table name. */
 constexpr int RolePhysDb = Qt::UserRole + 3;
+/* a Columns / Indexes leaf's own column or index name — its text adds the
+ * type, or UNIQUE and the columns */
+constexpr int RoleObjName = Qt::UserRole + 4;
 
 /* schema-object folder name → the SQL keyword for CREATE/ALTER/DROP … , or
  * empty if the folder isn't a routine/view/trigger/event folder */
@@ -177,8 +181,38 @@ ObjectBrowser::ObjectBrowser(QWidget *parent) : QWidget(parent)
      * from this tab's connection — expanding it via its side connection
      * is browsing only) and for SQLite, whose single "main" node has
      * nothing switchable and would just surface a USE syntax error. */
+    m_nodeMenuTimer = new QTimer(this);
+    m_nodeMenuTimer->setSingleShot(true);
+    m_nodeMenuTimer->setInterval(QApplication::doubleClickInterval() + 50);
+    connect(m_nodeMenuTimer, &QTimer::timeout, this, [this] {
+        QTreeWidgetItem *item = m_tree->currentItem();
+        const SchemaNode node = schemaNodeOf(item);
+        if(node.kind == SchemaNode::None)
+            return;
+        auto *menu = new QMenu(this);
+        menu->setAttribute(Qt::WA_DeleteOnClose);
+        populateSchemaNodeMenu(*menu, node);
+        /* drops down from the node's row, as the root's left-click menu */
+        menu->popup(m_tree->viewport()->mapToGlobal(m_tree->visualItemRect(item).bottomLeft()));
+    });
+    /* Del on a column or an index drops it (upstream's key there); only in
+     * the tree, so Delete in the editor and the grid keeps its meaning */
+    auto *delKey = new QShortcut(QKeySequence::Delete, m_tree, nullptr, nullptr,
+                                 Qt::WidgetWithChildrenShortcut);
+    connect(delKey, &QShortcut::activated, this, [this] {
+        const SchemaNode node = currentSchemaNode();
+        if(node.kind == SchemaNode::Column)
+            emit dropColumnRequested(node.db, node.table, node.name);
+        else if(node.kind == SchemaNode::Index)
+            emit dropIndexRequested(node.db, node.table, node.name);
+    });
+
     connect(m_tree, &QTreeWidget::itemClicked, this, [this](QTreeWidgetItem *item, int) {
         const int kind = item->data(0, Qt::UserRole).toInt();
+        if(schemaNodeOf(item).kind != SchemaNode::None) {
+            m_nodeMenuTimer->start();
+            return;
+        }
         if(kind == KConnection) {
             emit serverSelected();
             /* the menu drops down from the root's row, as a menu button's would */
@@ -225,6 +259,7 @@ ObjectBrowser::ObjectBrowser(QWidget *parent) : QWidget(parent)
         emit databaseActivated(item->data(0, Qt::UserRole + 1).toString());
     });
     connect(m_tree, &QTreeWidget::itemDoubleClicked, this, [this](QTreeWidgetItem *item, int) {
+        m_nodeMenuTimer->stop(); /* a double-click, not the left-click menu */
         const int kind = item->data(0, Qt::UserRole).toInt();
         const QString physDb = item->data(0, RolePhysDb).toString();
         const bool foreign = !physDb.isEmpty() && physDb != m_primaryDatabase;
@@ -420,13 +455,90 @@ void ObjectBrowser::populateContextMenu(QMenu &menu, QTreeWidgetItem *item)
             onItemExpanded(item);
             item->setExpanded(true);
         });
-    } else if(kind == KLeaf && item->parent() &&
-              item->parent()->data(0, Qt::UserRole).toInt() == KFolder &&
-              item->parent()->text(0) == QStringLiteral("Columns")) {
-        const QString col = item->text(0).section(QStringLiteral("  :  "), 0, 0);
-        menu.addAction(QStringLiteral("&Copy Column Name"), this,
-                       [col] { QApplication::clipboard()->setText(col); });
+    } else if(const SchemaNode node = schemaNodeOf(item); node.kind != SchemaNode::None) {
+        populateSchemaNodeMenu(menu, node);
     }
+}
+
+ObjectBrowser::SchemaNode ObjectBrowser::schemaNodeOf(QTreeWidgetItem *item) const
+{
+    SchemaNode node;
+    if(!item)
+        return node;
+    const int kind = item->data(0, Qt::UserRole).toInt();
+    QTreeWidgetItem *folder = kind == KLeaf ? item->parent() : item;
+    if(!folder || folder->data(0, Qt::UserRole).toInt() != KFolder)
+        return node;
+    const QString table = folder->data(0, Qt::UserRole + 2).toString();
+    if(table.isEmpty())
+        return node; /* not a table's Columns / Indexes folder */
+    /* under another PostgreSQL database every change goes through the
+     * wrong connection — those nodes keep the browse-only menu */
+    const QString physDb = folder->data(0, RolePhysDb).toString();
+    if(!physDb.isEmpty() && physDb != m_primaryDatabase)
+        return node;
+    const bool columns = folder->text(0) == QStringLiteral("Columns");
+    if(!columns && folder->text(0) != QStringLiteral("Indexes"))
+        return node;
+    if(kind == KLeaf) {
+        node.name = item->data(0, RoleObjName).toString();
+        if(node.name.isEmpty())
+            return node; /* the "(none)" placeholder */
+    }
+    node.kind = kind == KLeaf ? (columns ? SchemaNode::Column : SchemaNode::Index)
+                              : (columns ? SchemaNode::ColumnsFolder : SchemaNode::IndexesFolder);
+    node.db = folder->data(0, Qt::UserRole + 1).toString();
+    node.table = table;
+    return node;
+}
+
+ObjectBrowser::SchemaNode ObjectBrowser::currentSchemaNode() const
+{
+    return schemaNodeOf(m_tree->currentItem());
+}
+
+void ObjectBrowser::populateSchemaNodeMenu(QMenu &menu, const SchemaNode &node)
+{
+    const QString db = node.db, table = node.table, name = node.name;
+    /* the keys shown are the ones that work: F4 / F6 / F7 are the main
+     * window's, routed by this node (MainWindow), Del the tree's own */
+    const auto add = [&](const QString &icon, const QString &text, const QKeySequence &key,
+                         bool enabled, auto fn) {
+        QAction *a = menu.addAction(Icons::get(icon), text, this, fn);
+        a->setShortcut(key);
+        a->setShortcutVisibleInContextMenu(true);
+        a->setEnabled(enabled);
+        return a;
+    };
+    if(node.kind == SchemaNode::ColumnsFolder || node.kind == SchemaNode::Column) {
+        const bool col = node.kind == SchemaNode::Column;
+        add(QStringLiteral("dropcolumn.ico"), QStringLiteral("Drop &Column…"),
+            QKeySequence(Qt::Key_Delete), col,
+            [this, db, table, name] { emit dropColumnRequested(db, table, name); });
+        menu.addSeparator();
+        add(QStringLiteral("column.ico"), QStringLiteral("&Manage Columns"),
+            QKeySequence(Qt::Key_F6), true,
+            [this, db, table] { emit alterTableRequested(db, table); });
+        if(col) {
+            menu.addSeparator();
+            menu.addAction(QStringLiteral("Cop&y Column Name"), this,
+                           [name] { QApplication::clipboard()->setText(name); });
+        }
+        return;
+    }
+    const bool ix = node.kind == SchemaNode::Index;
+    add(QStringLiteral("indexcreate.ico"), QStringLiteral("Create &Index"),
+        QKeySequence(Qt::Key_F4), true,
+        [this, db, table] { emit createIndexRequested(db, table); });
+    add(QStringLiteral("indexedit.ico"), QStringLiteral("&Edit Index"), QKeySequence(Qt::Key_F6),
+        ix, [this, db, table, name] { emit editIndexRequested(db, table, name); });
+    add(QStringLiteral("indexdelete.ico"), QStringLiteral("&Drop Index…"),
+        QKeySequence(Qt::Key_Delete), ix,
+        [this, db, table, name] { emit dropIndexRequested(db, table, name); });
+    menu.addSeparator();
+    add(QStringLiteral("manage_index_16.ico"), QStringLiteral("&Manage Indexes"),
+        QKeySequence(Qt::Key_F7), true,
+        [this, db, table] { emit manageIndexesRequested(db, table); });
 }
 
 void ObjectBrowser::populateDatabaseMenu(QMenu &menu, const QString &db)
@@ -644,6 +756,10 @@ QString ObjectBrowser::currentDatabase() const
 QStringList ObjectBrowser::currentTableInfo() const
 {
     QTreeWidgetItem *item = m_tree->currentItem();
+    /* a Columns / Indexes folder or leaf stands for its table */
+    if(schemaNodeOf(item).kind != SchemaNode::None)
+        while(item && item->data(0, Qt::UserRole).toInt() != KTable)
+            item = item->parent();
     if(!item || item->data(0, Qt::UserRole).toInt() != KTable)
         return {};
     /* a table under a different physical database than this tab's own
@@ -768,15 +884,16 @@ void ObjectBrowser::onItemExpanded(QTreeWidgetItem *item)
 
     /* table-scoped Columns / Indexes folder */
     if(const QString tbl = item->data(0, Qt::UserRole + 2).toString(); !tbl.isEmpty()) {
-        const auto add = [&](const QString &text, const QString &icon) {
+        const auto add = [&](const QString &text, const QString &icon, const QString &name) {
             auto *l = makeItem(KLeaf, text, {}, physDb);
             l->setIcon(0, Icons::get(icon));
+            l->setData(0, RoleObjName, name);
             item->addChild(l);
         };
         if(folder == QStringLiteral("Columns")) {
             for(const QStringList &row : c->listColumns(db, tbl).rows)
                 add(QStringLiteral("%1  :  %2").arg(row.value(0), row.value(1)),
-                    QStringLiteral("column.ico"));
+                    QStringLiteral("column.ico"), row.value(0));
         } else if(folder == QStringLiteral("Indexes")) {
             const DbResultSet rs = c->listIndexes(db, tbl);
             QString curName;
@@ -788,7 +905,7 @@ void ObjectBrowser::onItemExpanded(QTreeWidgetItem *item)
                 add(QStringLiteral("%1  %2(%3)")
                         .arg(curName, curUnique ? QStringLiteral("UNIQUE ") : QString(),
                              curCols.join(QStringLiteral(", "))),
-                    QStringLiteral("altertable.ico"));
+                    QStringLiteral("altertable.ico"), curName);
             };
             for(const QStringList &row : rs.rows) {
                 const QString name = row.value(2);
@@ -1041,7 +1158,12 @@ QStringList ObjectBrowser::contextMenuItemsForTest(const QString &path)
             out << QStringLiteral("---");
             continue;
         }
-        out << a->text();
+        /* the key the item shows, and whether it's off */
+        out << a->text() +
+                   (a->shortcut().isEmpty()
+                        ? QString()
+                        : QStringLiteral("  (%1)").arg(a->shortcut().toString())) +
+                   (a->isEnabled() ? QString() : QStringLiteral("  [off]"));
         /* one level of submenu (e.g. "Create Object" ▸ View/Procedure/…) —
          * enough for every menu this app builds, none nest deeper */
         if(QMenu *sub = a->menu())

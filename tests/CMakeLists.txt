@@ -99,7 +99,8 @@ set_tests_properties(selftest_exporttest PROPERTIES ENVIRONMENT "${SELFTEST_ENV}
 # tables of their own); without the CLI they're left out rather than failing.
 find_program(SQLITE3_CLI sqlite3)
 if(SQLITE3_CLI)
-    foreach(flag sqlitetest sqlitecreatetabletest sqliteindextest sqlitemisctest sessiontest)
+    foreach(flag sqlitetest sqlitecreatetabletest sqliteindextest sqlitemisctest sessiontest
+                 sqliteschemanodetest)
         set(db "${CMAKE_CURRENT_BINARY_DIR}/fixture-${flag}.sqlite")
         add_test(NAME ${flag}_fixture
                  COMMAND "${CMAKE_COMMAND}" "-DSQLITE3=${SQLITE3_CLI}"
@@ -255,6 +256,7 @@ if(OPENYOG_TEST_MYSQL)
 
     add_test(NAME smoketest_mysql COMMAND smoketest ${my_host} ${my_user} ${my_password} ${my_port} ${my_db})
     add_test(NAME selftest_mysql_schema COMMAND openyog "--schematest=${OPENYOG_TEST_MYSQL}")
+    add_test(NAME selftest_mysql_schemanode COMMAND openyog "--schemanodetest=${OPENYOG_TEST_MYSQL}")
     add_test(NAME selftest_mysql_dump_roundtrip
              COMMAND "${CMAKE_COMMAND}" -DMODE=mysql-roundtrip "-DSERVER=${OPENYOG_TEST_MYSQL}"
                      "-DCLI=${MYSQL_CLI}" "-DOPENYOG=$<TARGET_FILE:openyog>"
@@ -374,6 +376,7 @@ if(OPENYOG_TEST_PG)
 
     add_test(NAME selftest_pg_metadata COMMAND openyog "--pgtest=${OPENYOG_TEST_PG}")
     add_test(NAME selftest_pg_schema COMMAND openyog "--pgschematest=${OPENYOG_TEST_PG}")
+    add_test(NAME selftest_pg_schemanode COMMAND openyog "--pgschemanodetest=${OPENYOG_TEST_PG}")
     add_test(NAME selftest_pg_multidb
              COMMAND openyog "--autoconnectpg=${OPENYOG_TEST_PG}" "--pgmultidbtest=${pg_db}_other")
     add_test(NAME selftest_pg_dump_roundtrip

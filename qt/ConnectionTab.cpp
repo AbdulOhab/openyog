@@ -583,6 +583,11 @@ ConnectionTab::ConnectionTab(const ConnectionParams &params, QWidget *parent)
             &ConnectionTab::promptCopyTableToHost);
     connect(m_browser, &ObjectBrowser::manageIndexesRequested, this,
             &ConnectionTab::promptManageIndexes);
+    connect(m_browser, &ObjectBrowser::createIndexRequested, this,
+            &ConnectionTab::promptCreateIndex);
+    connect(m_browser, &ObjectBrowser::editIndexRequested, this, &ConnectionTab::promptEditIndex);
+    connect(m_browser, &ObjectBrowser::dropIndexRequested, this, &ConnectionTab::promptDropIndex);
+    connect(m_browser, &ObjectBrowser::dropColumnRequested, this, &ConnectionTab::dropColumn);
     connect(m_browser, &ObjectBrowser::manageForeignKeysRequested, this,
             &ConnectionTab::promptManageForeignKeys);
     connect(m_browser, &ObjectBrowser::dumpDatabaseRequested, this,

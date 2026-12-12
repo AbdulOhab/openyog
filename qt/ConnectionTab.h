@@ -10,6 +10,7 @@
 #pragma once
 
 #include "ConnectionParams.h"
+#include "ObjectBrowser.h"
 #include "SchemaSync.h"
 #include "SessionStore.h"
 #include "SqlCompletion.h"
@@ -304,7 +305,16 @@ public slots:
     bool copyDatabaseToPostgres(const QString &srcSchema, const QString &tgtSchema, bool withData,
                                 bool dropFirst, bool withRoutines, QString *error);
     void promptManageIndexes(const QString &database, const QString &table);
-    void promptDropColumn(const QString &database, const QString &table);
+    /* the Columns / Indexes nodes' menus, keys and Others menu (upstream's
+     * Create Index F4, Edit Index F6, Drop Index… / Drop Column… Del): on
+     * the index or column picked */
+    void promptCreateIndex(const QString &database, const QString &table);
+    void promptEditIndex(const QString &database, const QString &table, const QString &index);
+    void promptDropIndex(const QString &database, const QString &table, const QString &index);
+    void promptDropColumn(const QString &database, const QString &table); /* asks which */
+    void dropColumn(const QString &database, const QString &table, const QString &column);
+    /* the Columns / Indexes node picked in this tab's tree */
+    ObjectBrowser::SchemaNode selectedSchemaNode() const;
     void promptManageForeignKeys(const QString &database, const QString &table);
     void dropTable(const QString &database, const QString &table);
     void truncateTable(const QString &database, const QString &table);
@@ -459,6 +469,10 @@ private:
     void updateCompletions();
     void loadTableData(const QString &db, const QString &table, const QString &physDb,
                        bool activate, bool readOnly = false); /* readOnly: a view */
+    /* Manage Indexes, opened empty for a new index (createNew) or on
+     * `editIndex`, else on the list alone */
+    void manageIndexes(const QString &database, const QString &table, bool createNew,
+                       const QString &editIndex);
     /* a MySQL/PostgreSQL connection opens itself again once the server has
      * dropped it (IDbConnection::enableReconnect()); then connectionReopened()
      * puts back this tab's USE / search_path on it and says so in Messages */

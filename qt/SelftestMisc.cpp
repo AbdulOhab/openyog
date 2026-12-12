@@ -15,6 +15,11 @@
 #include "CustomFilterDialog.h"
 #include "Icons.h"
 #include "Theme.h"
+#include "db/IDbConnection.h"
+#include "db/IDbDriver.h"
+#include "ObjectBrowser.h"
+#include "IndexDialog.h"
+#include "ConnectionTab.h"
 
 #include <QApplication>
 #include <QAction>
@@ -32,6 +37,11 @@
 #include <QPainter>
 #include <QStandardPaths>
 #include <QTextStream>
+#include <functional>
+#include <utility>
+#include <memory>
+#include <QListWidget>
+#include <QLineEdit>
 
 namespace Selftest {
 
@@ -578,6 +588,229 @@ int connManagerTest(int &argc, char **argv)
     for(const QString &n : {kept, added, renamed})
         ConnectionStore::remove(n);
     return all ? 0 : 1;
+}
+
+/* --sqliteschemanodetest=FILE, --schemanodetest=h:p:u:pw:db (MySQL) and
+ * --pgschemanodetest=h:p:u:pw:db — the tree's Columns / Indexes nodes: their
+ * menus as upstream's, the node the keys and the Others menu act on, and
+ * Edit / Drop / Create Index and Drop Column, driven through a
+ * ConnectionTab on a scratch table oy_sn. A timer answers the dialogs they
+ * open (Yes, OK, or a scripted Manage Indexes); every step is checked in the
+ * database itself, and the table is dropped again. */
+int schemaNodeTest(int &argc, char **argv, SqlDriverType driver, const QString &target)
+{
+    qputenv("QT_QPA_PLATFORM", "offscreen");
+    QApplication app(argc, argv);
+    ConnectionParams cp;
+    cp.driverType = driver;
+    if(driver == SqlDriverType::Sqlite) {
+        cp.filePath = target;
+    } else {
+        const QStringList p = target.split(QLatin1Char(':'));
+        if(p.size() != 5) {
+            QTextStream(stdout) << "schemanodetest: need host:port:user:pw:db\n";
+            return 2;
+        }
+        cp.host = p[0];
+        cp.port = p[1].toUInt();
+        cp.user = p[2];
+        cp.password = p[3];
+        cp.database = p[4];
+    }
+    int fails = 0;
+    const auto check = [&](bool ok, const QString &what) {
+        if(!ok)
+            ++fails;
+        QTextStream(stdout) << "schemanodetest " << what << (ok ? "  PASS\n" : "  FAIL\n");
+    };
+    QString err;
+    std::unique_ptr<IDbConnection> c(dbDriverFor(driver)->connect(cp, &err));
+    if(!c) {
+        QTextStream(stdout) << "schemanodetest: connect failed: " << err << '\n';
+        return 1;
+    }
+    const bool sqlite = driver == SqlDriverType::Sqlite;
+    /* the table's database node in the tree, and the path down to it */
+    const QString db = sqlite                              ? QStringLiteral("main")
+                       : driver == SqlDriverType::Postgres ? QStringLiteral("public")
+                                                           : cp.database;
+    const QString dbPath =
+        driver == SqlDriverType::Postgres ? cp.database + QStringLiteral("/public") : db;
+    const QString table = QStringLiteral("oy_sn");
+    const QString qualified = c->qualify(db, table);
+    c->query(QStringLiteral("DROP TABLE IF EXISTS ") + qualified, nullptr, nullptr);
+    const bool made =
+        c->query(QStringLiteral("CREATE TABLE %1 (id INTEGER PRIMARY KEY, a INTEGER, b INTEGER, "
+                                "c INTEGER, CONSTRAINT uq_c UNIQUE (c))")
+                     .arg(qualified),
+                 nullptr, &err) &&
+        c->query(sqlite ? QStringLiteral("CREATE INDEX main.ix_ab ON oy_sn (a, b)")
+                        : QStringLiteral("CREATE INDEX ix_ab ON %1 (a, b)").arg(qualified),
+                 nullptr, &err);
+    check(made, QStringLiteral("setup: oy_sn with ix_ab (a, b) and UNIQUE uq_c") +
+                    (made ? QString() : QStringLiteral(" — ") + err));
+    const auto indexColumns = [&](const QString &name) {
+        QStringList cols;
+        for(const QStringList &row : c->listIndexes(db, table).rows)
+            if(row.value(2) == name)
+                cols << row.value(4);
+        return cols;
+    };
+    QString uq = QStringLiteral("uq_c"); /* SQLite names it sqlite_autoindex_… */
+    for(const QStringList &row : c->listIndexes(db, table).rows)
+        if(row.value(4) == QStringLiteral("c"))
+            uq = row.value(2);
+
+    ConnectionTab tab(cp);
+    const QString tPath = dbPath + QStringLiteral("/Tables/") + table;
+    QString walked;
+    for(const QString &part : dbPath.split(QLatin1Char('/'))) {
+        walked += (walked.isEmpty() ? QString() : QStringLiteral("/")) + part;
+        tab.expandBrowserItem(walked);
+    }
+    for(const QString &p : {dbPath + QStringLiteral("/Tables"), tPath,
+                            tPath + QStringLiteral("/Columns"), tPath + QStringLiteral("/Indexes")})
+        tab.expandBrowserItem(p);
+    /* a leaf's path: its text starts with the name, then its type or columns */
+    const auto leaf = [&](const QString &folder, const QString &name) {
+        const QString at = tPath + QLatin1Char('/') + folder;
+        for(const QString &line : tab.dumpBrowserSubtree(at))
+            if(line.trimmed().startsWith(name + QStringLiteral("  ")))
+                return at + QLatin1Char('/') + line.trimmed();
+        return QString();
+    };
+
+    /* --- the menus --- */
+    check(tab.browserContextMenuItems(tPath + QStringLiteral("/Indexes")) ==
+              QStringList{QStringLiteral("Create &Index  (F4)"),
+                          QStringLiteral("&Edit Index  (F6)  [off]"),
+                          QStringLiteral("&Drop Index…  (Del)  [off]"), QStringLiteral("---"),
+                          QStringLiteral("&Manage Indexes  (F7)")},
+          "menu: the Indexes folder's is upstream's, Edit and Drop off");
+    const QString ixPath = leaf(QStringLiteral("Indexes"), QStringLiteral("ix_ab"));
+    check(tab.browserContextMenuItems(ixPath).contains(QStringLiteral("&Drop Index…  (Del)")),
+          "menu: an index's Drop Index is on");
+    check(tab.browserContextMenuItems(tPath + QStringLiteral("/Columns")).value(0) ==
+              QStringLiteral("Drop &Column…  (Del)  [off]"),
+          "menu: the Columns folder's Drop Column is off");
+    check(tab.browserContextMenuItems(leaf(QStringLiteral("Columns"), QStringLiteral("a")))
+                  .value(0) == QStringLiteral("Drop &Column…  (Del)"),
+          "menu: a column's Drop Column is on");
+
+    /* --- the picked node --- */
+    tab.selectBrowserItem(ixPath);
+    const ObjectBrowser::SchemaNode node = tab.selectedSchemaNode();
+    check(node.kind == ObjectBrowser::SchemaNode::Index && node.name == QStringLiteral("ix_ab") &&
+              node.table == table && tab.selectedTableInfo().value(1) == table,
+          "picked: the index, and its table for the table actions");
+
+    /* the dialogs: Yes (else OK) on a message box, the script on Manage
+     * Indexes and then Apply */
+    std::function<void(IndexDialog *)> script;
+    QStringList asked;
+    QTimer answer;
+    answer.setInterval(30);
+    QObject::connect(&answer, &QTimer::timeout, [&] {
+        QWidget *m = QApplication::activeModalWidget();
+        if(auto *mb = qobject_cast<QMessageBox *>(m)) {
+            asked << mb->text();
+            if(QAbstractButton *b = mb->button(QMessageBox::Yes))
+                b->click();
+            else if(QAbstractButton *ok = mb->button(QMessageBox::Ok))
+                ok->click();
+        } else if(auto *dlg = qobject_cast<IndexDialog *>(m)) {
+            if(script)
+                std::exchange(script, nullptr)(dlg);
+            dlg->accept();
+        }
+    });
+    answer.start();
+    const auto checked = [](QListWidget *cols) {
+        QStringList out;
+        for(int i = 0; i < cols->count(); ++i)
+            if(cols->item(i)->checkState() == Qt::Checked)
+                out << cols->item(i)->text();
+        return out;
+    };
+
+    /* --- Edit Index: (a, b) loaded in order, b moved up, updated --- */
+    QString loadedName;
+    QStringList loadedCols;
+    script = [&](IndexDialog *d) {
+        loadedName = d->findChild<QLineEdit *>(QStringLiteral("newIndexName"))->text();
+        auto *cols = d->findChild<QListWidget *>(QStringLiteral("newIndexCols"));
+        loadedCols = checked(cols);
+        cols->setCurrentRow(1);
+        d->findChild<QPushButton *>(QStringLiteral("moveUpBtn"))->click();
+        d->findChild<QPushButton *>(QStringLiteral("addIndexBtn"))->click();
+    };
+    tab.promptEditIndex(node.db, node.table, node.name);
+    check(loadedName == QStringLiteral("ix_ab") &&
+              loadedCols == QStringList{QStringLiteral("a"), QStringLiteral("b")},
+          "edit: the index loads with its columns in its order");
+    check(indexColumns(QStringLiteral("ix_ab")) ==
+              QStringList{QStringLiteral("b"), QStringLiteral("a")},
+          "edit: Move Up and Update Index make it (b, a)");
+
+    /* --- Drop Index --- */
+    asked.clear();
+    tab.promptDropIndex(node.db, table, QStringLiteral("ix_ab"));
+    check(asked.value(0).contains(QStringLiteral("ix_ab")) &&
+              indexColumns(QStringLiteral("ix_ab")).isEmpty(),
+          "drop: asks, then ix_ab is gone");
+    asked.clear();
+    tab.promptDropIndex(node.db, table, uq);
+    if(sqlite) {
+        check(asked.value(0).contains(QStringLiteral("can't drop")) && !indexColumns(uq).isEmpty(),
+              "drop: SQLite keeps a UNIQUE constraint's index, saying why");
+    } else {
+        DbResultSet con;
+        if(driver == SqlDriverType::Postgres)
+            c->query(QStringLiteral("SELECT conname FROM pg_constraint WHERE conname = 'uq_c'"),
+                     &con, nullptr);
+        check(indexColumns(uq).isEmpty() && con.rows.isEmpty(),
+              "drop: the UNIQUE constraint's index uq_c is gone (PostgreSQL: its constraint)");
+    }
+
+    /* --- Drop Column --- */
+    tab.dropColumn(node.db, table, QStringLiteral("b"));
+    QStringList cols;
+    for(const QStringList &row : c->listColumns(db, table).rows)
+        cols << row.value(0);
+    check(!cols.contains(QStringLiteral("b")) && cols.contains(QStringLiteral("a")),
+          "drop column: b is gone, a stays");
+
+    /* --- Create Index: an empty editor, then ix_new (a) --- */
+    bool startedEmpty = false;
+    script = [&](IndexDialog *d) {
+        auto *name = d->findChild<QLineEdit *>(QStringLiteral("newIndexName"));
+        startedEmpty = name->text().isEmpty();
+        name->setText(QStringLiteral("ix_new"));
+        auto *list = d->findChild<QListWidget *>(QStringLiteral("newIndexCols"));
+        for(int i = 0; i < list->count(); ++i)
+            if(list->item(i)->text() == QStringLiteral("a"))
+                list->item(i)->setCheckState(Qt::Checked);
+        d->findChild<QPushButton *>(QStringLiteral("addIndexBtn"))->click();
+    };
+    tab.promptCreateIndex(node.db, table);
+    check(startedEmpty &&
+              indexColumns(QStringLiteral("ix_new")) == QStringList{QStringLiteral("a")},
+          "create: an empty editor, then ix_new (a)");
+
+    /* --- PRIMARY: MySQL DROP PRIMARY KEY, PostgreSQL its constraint,
+     * SQLite refuses, saying why --- */
+    asked.clear();
+    tab.promptDropIndex(node.db, table, QStringLiteral("PRIMARY"));
+    if(sqlite)
+        check(asked.value(0).contains(QStringLiteral("can't drop")) &&
+                  !indexColumns(QStringLiteral("PRIMARY")).isEmpty(),
+              "drop: SQLite keeps the primary key, saying why");
+    else
+        check(indexColumns(QStringLiteral("PRIMARY")).isEmpty(), "drop: PRIMARY is gone");
+
+    answer.stop();
+    c->query(QStringLiteral("DROP TABLE IF EXISTS ") + qualified, nullptr, nullptr);
+    return fails == 0 ? 0 : 1;
 }
 
 } // namespace Selftest

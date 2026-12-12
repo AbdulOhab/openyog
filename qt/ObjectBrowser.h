@@ -12,6 +12,8 @@
 
 #include <functional>
 
+class QTimer;
+
 class IDbConnection;
 class QMenu;
 
@@ -73,8 +75,22 @@ public:
     void loadDatabases(IDbConnection *conn, const QString &currentDb, const QString &primaryDb = {},
                        bool autoDrill = true);
 
-    /* [db, table] of the currently selected table item, else empty */
+    /* [db, table] of the currently selected table item — or of the table
+     * a Columns / Indexes folder, column or index under it belongs to, as
+     * upstream's GetSelectedTable() — else empty */
     QStringList currentTableInfo() const;
+
+    /* a table's Columns / Indexes node: the folder, or one column or index
+     * in it. The tree's keys and the Others menu act on the one picked,
+     * as upstream routes F4 / F6 / Del by the selected node's kind. */
+    struct SchemaNode
+    {
+        enum Kind { None, ColumnsFolder, Column, IndexesFolder, Index };
+        Kind kind = None;
+        QString db, table;
+        QString name; /* the column's or index's own name */
+    };
+    SchemaNode currentSchemaNode() const;
     /* the database the selected item sits in (the database node, or a
      * folder, table or object under it), else empty: upstream's
      * GetCurrentSelDB(), what Execute SQL Script falls back to when the
@@ -121,7 +137,8 @@ public:
     /* headless-test hook: same path walk, then builds the exact right-click
      * context menu that item would show — without opening it (QMenu::exec()
      * blocks in a nested event loop, same problem the modal guard dialogs
-     * had) — and returns the item texts in order ("---" for a separator,
+     * had) — and returns the item texts in order (each with its key as
+     * "  (F4)" and "  [off]" when disabled; "---" for a separator,
      * "› " prefix for a submenu's own items, flattened one level deep,
      * enough for "Create Object"). Lets a selftest compare what menu a
      * given tree node offers across drivers side by side, not just
@@ -163,6 +180,12 @@ signals:
     void copyTableRequested(const QString &db, const QString &table);
     void copyTableToHostRequested(const QString &db, const QString &table);
     void manageIndexesRequested(const QString &db, const QString &table);
+    /* the Columns / Indexes nodes' menus (upstream's Others ▸ Columns and
+     * ▸ Indexes): on the column or index the menu was opened on */
+    void dropColumnRequested(const QString &db, const QString &table, const QString &column);
+    void createIndexRequested(const QString &db, const QString &table);
+    void editIndexRequested(const QString &db, const QString &table, const QString &index);
+    void dropIndexRequested(const QString &db, const QString &table, const QString &index);
     void manageForeignKeysRequested(const QString &db, const QString &table);
     void copyDatabaseRequested(const QString &db);
     void importCsvRequested(const QString &db, const QString &table);
@@ -218,6 +241,10 @@ private:
      * own primary database (safe: same m_conn, no cross-connection
      * routing needed) */
     void populateDatabaseMenu(QMenu &menu, const QString &db);
+    SchemaNode schemaNodeOf(QTreeWidgetItem *item) const;
+    /* upstream's Others ▸ Columns / ▸ Indexes items for that node, the ones
+     * needing a column or index off on a folder */
+    void populateSchemaNodeMenu(QMenu &menu, const SchemaNode &node);
 
     enum ItemRole { RoleKind = Qt::UserRole + 1, RoleName };
     enum Kind { KindConnection, KindDatabase, KindFolder, KindTable };
@@ -229,6 +256,10 @@ private:
     QLabel *m_filterLabel = nullptr;
     QLineEdit *m_filter = nullptr;
     QTreeWidget *m_tree = nullptr;
+    /* a left click on a Columns / Indexes node opens its menu too (owner),
+     * after the double-click interval so a double-click still pastes the
+     * name instead */
+    QTimer *m_nodeMenuTimer = nullptr;
     IDbConnection *m_conn = nullptr;
     QString m_primaryDatabase; /* PostgreSQL: this tab's own connected db */
     std::function<IDbConnection *(const QString &, QString *)> m_resolveConn;

@@ -34,6 +34,11 @@ private slots:
     void createDatabase();
     void createTable(const QString &database = {});
     void alterTable();
+    /* the F4 / F6 keys (upstream's ProcessF4 / ProcessF6): by the tree's
+     * node — on an index or the Indexes folder Create Index (F4) and on an
+     * index Edit Index (F6), else Create / Alter Table as the Table menu */
+    void processF4();
+    void processF6();
     void dumpDatabase(const QString &database = {});
     void editClipboard(const QString &what);
     void switchTab(int delta);

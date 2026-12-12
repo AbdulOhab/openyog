@@ -28,6 +28,7 @@
 #include <QMenuBar>
 #include <QMessageBox>
 #include <QKeySequence>
+#include <QShortcut>
 
 void MainWindow::buildFileMenu()
 {
@@ -724,12 +725,17 @@ void MainWindow::buildTableMenu()
     });
     QAction *createTbl = table->addAction(QStringLiteral("Create &Table\tF4"));
     createTbl->setIcon(Icons::get(QStringLiteral("createtableindata.ico")));
-    createTbl->setShortcut(QKeySequence(Qt::Key_F4));
     connect(createTbl, &QAction::triggered, this, [this] { createTable(); });
     QAction *alterTbl = table->addAction(QStringLiteral("&Alter Table\tF6"));
     alterTbl->setIcon(Icons::get(QStringLiteral("altertable.ico")));
-    alterTbl->setShortcut(QKeySequence(Qt::Key_F6));
     connect(alterTbl, &QAction::triggered, this, &MainWindow::alterTable);
+    /* the keys aren't these items' own: like upstream's ACCEL_CREATETABLE /
+     * ACCEL_ALTERTABLE they go by the tree's node (processF4/F6), while a
+     * click on the item always means the table */
+    connect(new QShortcut(QKeySequence(Qt::Key_F4), this), &QShortcut::activated, this,
+            &MainWindow::processF4);
+    connect(new QShortcut(QKeySequence(Qt::Key_F6), this), &QShortcut::activated, this,
+            &MainWindow::processF6);
     QAction *manageIdx = m_shared.manageIdx =
         table->addAction(QStringLiteral("&Manage Indexes\tF7"));
     manageIdx->setShortcut(QKeySequence(Qt::Key_F7));
@@ -822,8 +828,16 @@ void MainWindow::buildOthersMenu()
     columns->menuAction()->setIcon(Icons::get(QStringLiteral("column.ico")));
     QAction *dropCol = columns->addAction(QStringLiteral("Drop &Column…\tDel"));
     dropCol->setIcon(Icons::get(QStringLiteral("dropcolumn.ico")));
-    connect(dropCol, &QAction::triggered, this,
-            [this] { onSelectedTable(&ConnectionTab::promptDropColumn); });
+    /* the column picked in the tree, else asks which */
+    connect(dropCol, &QAction::triggered, this, [this] {
+        auto *tab = currentTab();
+        const ObjectBrowser::SchemaNode node =
+            tab ? tab->selectedSchemaNode() : ObjectBrowser::SchemaNode();
+        if(node.kind == ObjectBrowser::SchemaNode::Column)
+            tab->dropColumn(node.db, node.table, node.name);
+        else
+            onSelectedTable(&ConnectionTab::promptDropColumn);
+    });
     QAction *manageCols = columns->addAction(QStringLiteral("&Manage Columns\tF6"));
     manageCols->setIcon(Icons::get(QStringLiteral("column.ico")));
     connect(manageCols, &QAction::triggered, this,
@@ -833,22 +847,33 @@ void MainWindow::buildOthersMenu()
     QAction *createIdx = indexes->addAction(QStringLiteral("Create &Index\tF4"));
     createIdx->setIcon(Icons::get(QStringLiteral("indexcreate.ico")));
     connect(createIdx, &QAction::triggered, this,
-            [this] { onSelectedTable(&ConnectionTab::promptManageIndexes); });
+            [this] { onSelectedTable(&ConnectionTab::promptCreateIndex); });
+    /* Edit and Drop act on the index picked in the tree and are off
+     * without one, as upstream's; Manage Indexes\tF7 follows, a separator
+     * between, reusing the Table menu's own action (manageIdx) */
+    const auto pickedIndex = [this] {
+        auto *tab = currentTab();
+        const ObjectBrowser::SchemaNode node =
+            tab ? tab->selectedSchemaNode() : ObjectBrowser::SchemaNode();
+        return node.kind == ObjectBrowser::SchemaNode::Index ? node : ObjectBrowser::SchemaNode();
+    };
     QAction *editIdx = indexes->addAction(QStringLiteral("&Edit Index\tF6"));
     editIdx->setIcon(Icons::get(QStringLiteral("indexedit.ico")));
-    connect(editIdx, &QAction::triggered, this,
-            [this] { onSelectedTable(&ConnectionTab::promptManageIndexes); });
-    /* upstream also has "&Drop Index...\tDel" here (its own dedicated
-     * command, ID_INDEXES_DROPINDEX) — like Create/Edit above, it opens
-     * the same unified list/add/drop dialog rather than a separate
-     * drop-only flow, since that's the only index-management entry point
-     * this port has. Manage Indexes\tF7 follows it, a separator between —
-     * exactly upstream's structure — reusing the Table menu's own action
-     * (manageIdx) rather than a second QAction for the identical command. */
+    connect(editIdx, &QAction::triggered, this, [this, pickedIndex] {
+        if(const auto node = pickedIndex(); node.kind != ObjectBrowser::SchemaNode::None)
+            currentTab()->promptEditIndex(node.db, node.table, node.name);
+    });
     QAction *dropIdx = indexes->addAction(QStringLiteral("&Drop Index…\tDel"));
     dropIdx->setIcon(Icons::get(QStringLiteral("indexdelete.ico")));
-    connect(dropIdx, &QAction::triggered, this,
-            [this] { onSelectedTable(&ConnectionTab::promptManageIndexes); });
+    connect(dropIdx, &QAction::triggered, this, [this, pickedIndex] {
+        if(const auto node = pickedIndex(); node.kind != ObjectBrowser::SchemaNode::None)
+            currentTab()->promptDropIndex(node.db, node.table, node.name);
+    });
+    connect(indexes, &QMenu::aboutToShow, this, [editIdx, dropIdx, pickedIndex] {
+        const bool picked = pickedIndex().kind != ObjectBrowser::SchemaNode::None;
+        editIdx->setEnabled(picked);
+        dropIdx->setEnabled(picked);
+    });
     indexes->addSeparator();
     indexes->addAction(manageIdx);
 }
